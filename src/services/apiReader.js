@@ -258,3 +258,7 @@ export function reviewStaffRequest(id, status, version) { return fetchFromServer
 
 export function searchAddresses(query, options = {}) { return fetchFromServer(`/address/search?q=${encodeURIComponent(query)}`, options) }
 export function verifyAddress(id, options = {}) { return fetchFromServer(`/address/${encodeURIComponent(id)}`, options) }
+
+export function getNotifications(options = {}) { return fetchFromServer("/notification/", options) }
+export function markNotificationRead(id) { return fetchFromServer(`/notification/${encodeURIComponent(id)}/read`, { method: "PUT" }) }
+export function markNotificationsRead(throughId) { return fetchFromServer("/notification/read-all", { method: "PUT", body: { throughId } }) }

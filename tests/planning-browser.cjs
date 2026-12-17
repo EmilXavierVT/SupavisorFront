@@ -6,6 +6,7 @@ const assert = require('node:assert/strict')
  const now=new Date(); const pad=n=>String(n).padStart(2,'0'); const date=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`
  const employee={id:2,tenantId:1,email:'staff@example.test',name:'Test Staff',isActive:true,roles:['USER'],qualifications:[{id:1,name:'Food safety'}]}
  let assignment={id:1,version:3,tenantId:1,name:'Kitchen shift',address:'Harbour 1',venueId:1,venueName:'Main hall',startTime:`${date}T09:00:00`,estimatedEndTime:`${date}T11:00:00`,estimatedMinutes:120,cost:100,assignedEmployeeId:2,assignedEmployeeName:'Test Staff',assignedEmployeeQualifications:employee.qualifications,assignedToCurrentUser:true,assignedEmployees:[],productIds:[],resourceRequirements:[],state:'PLANNED',isActive:true}
+ let notifications=[{id:1,assignmentId:1,assignmentName:"Kitchen shift",message:"Shift updated: time.",createdAt:new Date().toISOString(),readAt:null}]
  let venues=[{id:1,name:'Main hall',address:'Harbour 1',active:true,notes:''}], requests=[]
  for(const role of ['admin','employee','review']) {
   const context=await browser.newContext({viewport:{width:1440,height:1000}})
@@ -18,7 +19,10 @@ const assert = require('node:assert/strict')
    // Intercept all external requests, including existing dashboard integration reads.
    const p=url.pathname.slice(4),method=request.method(); let data=[]; let status=200
    if(method!=='GET') writes.push({p,method,body:request.postDataJSON()})
-   if(p==='/address/search' && url.searchParams.get('q')==='Unavailable') {status=503;data={message:'The address registry is unavailable. Please try again.'}}
+   if(p==='/notification/' && method==='GET') data={items:notifications.slice().reverse(),unreadCount:notifications.filter(n=>!n.readAt).length}
+   else if(p==='/notification/read-all') {notifications.filter(n=>n.id<=request.postDataJSON().throughId).forEach(n=>n.readAt=new Date().toISOString());data=null}
+   else if(p.startsWith('/notification/') && method==='PUT') {notifications.find(n=>n.id===Number(p.split('/')[2])).readAt=new Date().toISOString();data=null}
+   else if(p==='/address/search' && url.searchParams.get('q')==='Unavailable') {status=503;data={message:'The address registry is unavailable. Please try again.'}}
    else if(p==='/address/search' && url.searchParams.get('q')==='No matches') data=[]
    else if(p==='/address/search' && url.searchParams.get('q')==='Old search') {await new Promise(resolve=>setTimeout(resolve,700));data=[{id:'00000000-0000-0000-0000-000000000001',label:'Stale result',selectable:false}]}
    else if(p==='/address/search') data=[{id:'197b47fd-050a-40cb-85a9-11418e009374',label:'Garden Road 2, 2100 Copenhagen',selectable:true}]
@@ -84,6 +88,22 @@ const assert = require('node:assert/strict')
    await page.getByText('Assignment updated.',{exact:true}).waitFor()
    await page.screenshot({path:'/private/tmp/supavisor-admin-planning.png',fullPage:true})
   } else {
+   await page.getByRole('button',{name:'Notifications, 1 unread',exact:true}).click()
+   await page.getByRole('dialog',{name:'Notifications',exact:true}).getByText('Shift updated: time.',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'Mark all as read',exact:true}).click()
+   await page.getByText('0 unread',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'Close notifications',exact:true}).click()
+   notifications.push({id:2,assignmentId:1,assignmentName:'Kitchen shift',message:'Shift updated: notes.',createdAt:new Date().toISOString(),readAt:null})
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+   await page.getByRole('button',{name:'Notifications, 1 unread',exact:true}).click()
+   await page.getByRole('dialog',{name:'Notifications',exact:true}).getByText('Shift updated: notes.',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'Mark as read',exact:true}).click()
+   await page.getByText('0 unread',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'Close notifications',exact:true}).click()
+   await page.reload()
+   await page.getByRole('button',{name:'Notifications',exact:true}).click()
+   await page.getByText('0 unread',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'Close notifications',exact:true}).click()
    await page.getByRole('button',{name:'Request shift change',exact:true}).click()
    await page.getByLabel('Assignment',{exact:true}).selectOption('1')
    await page.getByLabel('Proposed start',{exact:true}).fill('2027-01-03T09:00')
