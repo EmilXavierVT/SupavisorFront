@@ -11,6 +11,3 @@
 .notification-count { position:absolute; top:-5px; right:-5px; min-width:17px; padding:2px; border-radius:20px; font-size:10px; color:white; background:#b42318; }
 .notification-bell { position:relative; }
 .notification-announcement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-
-.push-settings { padding: 1rem; border: 1px solid var(--page-border, #ddd); border-radius: 12px; margin-bottom: 1rem; }
-.push-settings p { margin: .5rem 0; font-size: .9rem; }
