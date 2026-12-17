@@ -6,6 +6,8 @@ import Brand from "../../components/PageUI/Brand.jsx"
 import Venues from "../../components/Venues.jsx"
 import StaffRequests from "../../components/StaffRequests.jsx"
 import { getVenues } from "../../services/apiReader.js"
+import { WeeklyTeamSchedule } from "../../components/WeeklySchedule/WeeklySchedule.jsx"
+import { startOfWeek, weekLabel } from "../../services/weeklySchedule.js"
 import styles from "./AdminDashboard.module.css"
 
 const navItems = [
@@ -1050,6 +1052,7 @@ export default function AdminDashboard() {
       }
 
       return <section className="admin-hub-card"><div className="admin-hub-card-heading"><div><h3>Users</h3><p>Manage company users. Users are deactivated/reactivated instead of removed.</p></div><button type="button" className="admin-control-primary" onClick={createUserAction}><Plus size={15} /> Create user</button></div>
+        <WeeklyTeamSchedule employees={users} assignments={backendAssignments} loading={backendData.loading} error={backendData.failedSources.some((source) => ['employees', 'assignments'].includes(source))} />
         <div className="admin-tabs admin-view-tabs" role="tablist" aria-label="User view">{userViews.map(([view, label]) => <button type="button" role="tab" key={view} aria-selected={usersView === view} className={usersView === view ? "is-active" : ""} onClick={() => setUsersView(view)}>{label}</button>)}</div>
         {users.length === 0 ? <div className="admin-hub-empty"><Users size={24} /><p>{backendEmployees.length === 0 ? "No users yet. Create one to get started." : "No users match the current search."}</p></div>
           : usersView === "all" ? <div className="admin-employee-list">{users.map(renderUserRow)}</div>
@@ -1122,9 +1125,10 @@ export default function AdminDashboard() {
     <main className="admin-main">
       <header className="admin-header"><div className="admin-header-title"><h1>{activePage === "Overview" ? "Overview" : activePage}</h1><p>{formattedDate} · {greeting}</p></div><div className="admin-header-actions">{activePage !== "Overview" && activePage !== "Admin Hub" && <div className="admin-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search anything..." aria-label="Search assignment or staff" /></div>}<span className="admin-user-avatar" aria-label={adminIdentity}>{adminIdentity.slice(0, 2).toUpperCase()}</span><span className="admin-user-name" title={adminIdentity}>{adminHeaderName}</span><button className="admin-header-icon" onClick={() => setShowNotifications(true)} aria-label="Notifications"><Bell size={17} /></button><button className="admin-header-icon admin-settings-button" onClick={() => selectPage("Admin Hub")} aria-label="Open settings"><Settings size={17} /></button></div></header>
       <div className="admin-content">
-        <div className="admin-content-heading"><div><h1>{activePage === "Overview" ? "Today, Tuesday 16 September" : activePage}</h1><p>{activePage === "Overview" ? "Week 38" : "Workspace tools and operational controls"}</p></div>{activePage === "Overview" && <span className="admin-week-badge">Week 38</span>}</div>
+        <div className="admin-content-heading"><div><h1>{activePage === "Overview" ? `Today, ${formattedDate}` : activePage}</h1><p>{activePage === "Overview" ? weekLabel(startOfWeek(today)) : "Workspace tools and operational controls"}</p></div></div>
         {(notice || backendData.error || backendData.loading) && <div className="admin-notice" role="status">{backendData.loading ? "Loading live SUPAVISOR data..." : <>{notice && <p>{notice}</p>}{backendData.error && <p>{backendData.error}</p>}</>}</div>}
         {activePage === "Admin Hub" ? renderAdminHub() : activePage === "Settings" ? renderAdminHub() : activePage === "Overview" ? <>
+          <WeeklyTeamSchedule employees={backendEmployees} assignments={backendAssignments} loading={backendData.loading} error={backendData.failedSources.some((source) => ['employees', 'assignments'].includes(source))} />
           <section className="admin-calendar-workspace" aria-label="Project assignment calendar">
             <div className="admin-calendar-panel">
               <div className="admin-section-heading"><div><h2>{new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(today)}</h2><p>{scheduledAssignmentCount} scheduled assignments</p></div><button onClick={createAssignmentAction}>Add assignment →</button></div>

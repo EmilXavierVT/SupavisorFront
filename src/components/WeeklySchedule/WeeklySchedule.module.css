@@ -1,0 +1,21 @@
+.section { min-width: 0; margin: 20px 0 28px; color: inherit; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.heading h3 { margin: 0; font-size: 16px; }
+.navigation { display: flex; align-items: center; gap: 8px; }
+.navigation strong { width: 150px; font-size: 12px; text-align: center; }
+.navigation button { display: grid; width: 32px; height: 32px; place-items: center; padding: 0; border: 1px solid var(--admin-border, var(--page-border)); border-radius: 6px; color: inherit; background: var(--admin-card, var(--page-card)); }
+.totals, .note { margin: 8px 0 12px; font-size: 12px; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.day { display: flex; min-width: 0; min-height: 76px; flex-direction: column; justify-content: center; gap: 8px; padding: 8px; border-bottom: 3px solid var(--page-border); background: var(--page-background); text-align: center; }
+.day span { font-size: 11px; }
+.day strong { font-size: 12px; overflow-wrap: anywhere; }
+.working { border-color: #16836c; background: #e6f4ee; color: #155844; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; min-width: 780px; border-collapse: collapse; font-size: 12px; }
+.table th, .table td { padding: 12px 8px; border-bottom: 1px solid var(--admin-border); text-align: center; }
+.table th:first-child { min-width: 150px; text-align: left; }
+.table thead th { font-size: 11px; font-weight: 500; }
+.table small { display: block; margin-top: 4px; color: var(--admin-subtle); font-weight: 400; }
+.booked { color: #16836c; font-weight: 600; }
+.free { color: var(--admin-subtle); }
+@media (max-width: 520px) { .days { grid-template-columns: repeat(4, minmax(0, 1fr)); } .navigation strong { width: 138px; } }

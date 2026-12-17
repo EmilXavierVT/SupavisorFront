@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt",
-    "test:api": "node --test tests/login-employee-api.test.js"
+    "test:api": "node --test tests/*.test.js"
   },
   "dependencies": {
     "lucide-react": "^1.43.0",

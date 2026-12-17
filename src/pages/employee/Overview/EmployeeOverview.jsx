@@ -3,6 +3,8 @@ import { useNavigate } from "react-router"
 import Brand from "../../../components/PageUI/Brand.jsx"
 import Icon from "../../../components/PageUI/Icon.jsx"
 import useEmployeeProfile from "../../../hooks/useEmployeeProfile.js"
+import { WeeklySchedule } from "../../../components/WeeklySchedule/WeeklySchedule.jsx"
+import { assignedTo, formatHours, weeklySchedule } from "../../../services/weeklySchedule.js"
 import { getAssignment, getAssignments, logout } from "../../../services/apiReader.js"
 import StaffRequests from "../../../components/StaffRequests.jsx"
 import styles from "./EmployeeOverview.module.css"
@@ -136,7 +138,7 @@ export default function EmployeeOverview() {
   const [theme, setTheme] = useState(() => localStorage.getItem("employeeTheme") || "default")
   const [showNotifications, setShowNotifications] = useState(false)
   const [notificationsRead, setNotificationsRead] = useState(false)
-  const [assignmentsState, setAssignmentsState] = useState({ items: [], loading: false, error: "" })
+  const [assignmentsState, setAssignmentsState] = useState({ items: [], loading: true, error: "" })
   const [assignmentLoadAttempt, setAssignmentLoadAttempt] = useState(0)
   const [calendarView, setCalendarView] = useState("week")
   const [selectedDate, setSelectedDate] = useState(() => startOfLocalDay(new Date()))
@@ -316,15 +318,18 @@ export default function EmployeeOverview() {
   }
 
   function renderOverview() {
-    const nextAssignment = assignmentsState.items[0]
-    const upcomingAssignments = assignmentsState.items.slice(0, 4)
+    const summary = weeklySchedule(assignmentsState.items, user?.id, today)
+    const scheduleReady = user?.id && !loading && !error && !assignmentsState.loading && !assignmentsState.error
+    const upcomingAssignments = assignmentsState.items.filter((assignment) => assignedTo(assignment, user?.id) && new Date(assignment.estimatedEndTime || assignment.startTime) >= today).slice(0, 4)
+    const nextAssignment = upcomingAssignments[0]
     return <>
       {loading && <div className="employee-profile-status" role="status">Loading your account details…</div>}
       {error && <div className="page-error employee-profile-error" role="alert"><span>{error}</span><button onClick={retry}>Try again</button></div>}
+      <WeeklySchedule assignments={assignmentsState.items} employeeId={user?.id} loading={loading || assignmentsState.loading} error={error || assignmentsState.error} />
       <section className="employee-stats" aria-label="Shift and leave summary">
         <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => nextAssignment ? openAssignmentDetails(nextAssignment) : changeView("schedule")} onKeyDown={(event) => event.key === "Enter" && (nextAssignment ? openAssignmentDetails(nextAssignment) : changeView("schedule"))}><div className="employee-stat-heading"><h2>Next Shift</h2><span><Icon name="calendar-check" size={16} /></span></div><p className="employee-stat-value">{nextAssignment ? formatAssignmentDate(nextAssignment.startTime, { weekday: "short", day: "numeric", month: "short" }) : "Unavailable"}</p><p className="employee-stat-caption"><Icon name="map-pin" size={12} /> {nextAssignment?.address || nextAssignment?.name || "Shift details are not available yet."}</p></article>
-        <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => changeView("schedule")} onKeyDown={(event) => event.key === "Enter" && changeView("schedule")}><div className="employee-stat-heading"><h2>Hours this week</h2><span><Icon name="clock" size={16} /></span></div><p className="employee-stat-value">— <span>hours</span></p><p className="employee-stat-caption">Weekly hours are not available yet.</p><div className="employee-hours-track" aria-hidden="true" /></article>
-        <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => setRequestType("TIME_OFF")} onKeyDown={(event) => event.key === "Enter" && setRequestType("TIME_OFF")}><div className="employee-stat-heading"><h2>Time Off Balance</h2><span><Icon name="circle-check" size={16} /></span></div><p className="employee-stat-value">— <span>days</span></p><span className="employee-time-off-link">Request Time Off →</span><p className="employee-stat-caption">Leave balances are not available yet.</p></article>
+        <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => changeView("schedule")} onKeyDown={(event) => event.key === "Enter" && changeView("schedule")}><div className="employee-stat-heading"><h2>Hours this week</h2><span><Icon name="clock" size={16} /></span></div><p className="employee-stat-value">{scheduleReady ? `${formatHours(summary.hours)}${summary.missingDurations ? '+' : ''}` : '—'} <span>hours</span></p><p className="employee-stat-caption">{assignmentsState.error || error ? 'Schedule unavailable.' : summary.missingDurations ? 'Some shifts have no duration.' : 'Scheduled Monday to Sunday.'}</p></article>
+        <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => changeView("schedule")} onKeyDown={(event) => event.key === "Enter" && changeView("schedule")}><div className="employee-stat-heading"><h2>Unscheduled days</h2><span><Icon name="circle-check" size={16} /></span></div><p className="employee-stat-value">{scheduleReady ? summary.unscheduledDays : '—'} <span>days</span></p><p className="employee-stat-caption">{assignmentsState.error || error ? 'Schedule unavailable.' : 'Days without shifts this week.'}</p></article>
       </section>
       <section className="employee-upcoming" aria-labelledby="employee-shifts-title"><h2 id="employee-shifts-title">My Upcoming Shifts</h2>{assignmentsState.loading ? <div className="employee-empty-shifts" role="status"><span className="employee-empty-icon"><Icon name="calendar" size={28} /></span><h3>Loading shifts</h3><p>Fetching permitted assignment details from the backend.</p></div> : upcomingAssignments.length === 0 ? <div className="employee-empty-shifts"><span className="employee-empty-icon"><Icon name="calendar" size={28} /></span><h3>Shift information is unavailable</h3><p>Your upcoming shifts will appear here when scheduling is available.</p><button className="employee-outline-button" onClick={() => changeView("schedule")}>View Schedule <Icon name="chevron-right" size={14} /></button></div> : <div className="employee-assignment-list" aria-label="Upcoming permitted assignments">{upcomingAssignments.map((assignment) => <button className="employee-assignment-card" key={assignment.id} type="button" onClick={() => openAssignmentDetails(assignment)}><span><strong>{assignment.name || `Assignment ${assignment.id}`}</strong><small>{formatAssignmentDate(assignment.startTime)} · {assignment.address || "No location provided"}</small></span><em>{assignmentStatus(assignment)}</em><Icon name="chevron-right" size={16} /></button>)}</div>}</section>
     </>
