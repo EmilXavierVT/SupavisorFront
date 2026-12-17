@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { getNotifications, markNotificationRead, markNotificationsRead } from "../services/apiReader.js"
+import { getNotifications, markNotificationRead, markNotificationsRead, clearNotifications } from "../services/apiReader.js"
 
 export default function useNotifications(userId, onShiftChange) {
   const [state, setState] = useState({ items: [], unreadCount: 0, loading: true, error: "", saving: false, announcement: "" })
@@ -45,5 +45,15 @@ export default function useNotifications(userId, onShiftChange) {
     } catch (error) { if (alive.current) setState(s => ({ ...s, error: error.message || "Could not mark notifications as read." })); return false }
     finally { if (alive.current) setState(s => ({ ...s, saving: false })) }
   }
-  return { ...state, refresh, markRead }
+  async function clearAll() {
+    if (!state.items.length || state.saving) return
+    const throughId = state.items[0].id
+    setState(s => ({ ...s, saving: true, error: "" }))
+    try {
+      await clearNotifications(throughId)
+      await refresh()
+    } catch (error) { if (alive.current) setState(s => ({ ...s, error: error.message || "Could not clear notifications." })) }
+    finally { if (alive.current) setState(s => ({ ...s, saving: false })) }
+  }
+  return { ...state, refresh, markRead, clearAll }
 }

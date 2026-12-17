@@ -20,6 +20,7 @@ const assert = require('node:assert/strict')
    const p=url.pathname.slice(4),method=request.method(); let data=[]; let status=200
    if(method!=='GET') writes.push({p,method,body:request.postDataJSON()})
    if(p==='/notification/' && method==='GET') data={items:notifications.slice().reverse(),unreadCount:notifications.filter(n=>!n.readAt).length}
+   else if(p==='/notification/clear-all') {notifications=notifications.filter(n=>n.id>request.postDataJSON().throughId);data=null}
    else if(p==='/notification/read-all') {notifications.filter(n=>n.id<=request.postDataJSON().throughId).forEach(n=>n.readAt=new Date().toISOString());data=null}
    else if(p.startsWith('/notification/') && method==='PUT') {notifications.find(n=>n.id===Number(p.split('/')[2])).readAt=new Date().toISOString();data=null}
    else if(p==='/address/search' && url.searchParams.get('q')==='Unavailable') {status=503;data={message:'The address registry is unavailable. Please try again.'}}
@@ -103,6 +104,12 @@ const assert = require('node:assert/strict')
    await page.reload()
    await page.getByRole('button',{name:'Notifications',exact:true}).click()
    await page.getByText('0 unread',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'Clear notifications',exact:true}).click()
+   await page.getByRole('heading',{name:'No notifications yet',exact:true}).waitFor()
+   assert.equal(await page.getByRole('button',{name:'Clear notifications',exact:true}).isDisabled(),true)
+   await page.reload()
+   await page.getByRole('button',{name:'Notifications',exact:true}).click()
+   await page.getByRole('heading',{name:'No notifications yet',exact:true}).waitFor()
    await page.getByRole('button',{name:'Close notifications',exact:true}).click()
    await page.getByRole('button',{name:'Request shift change',exact:true}).click()
    await page.getByLabel('Assignment',{exact:true}).selectOption('1')

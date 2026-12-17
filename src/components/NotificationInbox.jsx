@@ -26,6 +26,6 @@ export default function NotificationInbox({ inbox, onClose, onOpenShift }) {
       <strong>{item.assignmentName}{!item.readAt && <span className="notification-unread">Unread</span>}</strong><p>{item.message}</p><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
       <div className="notification-actions"><button onClick={() => onOpenShift(item)}>View shift</button>{!item.readAt && <button disabled={inbox.saving} onClick={() => inbox.markRead(item.id)}>Mark as read</button>}</div>
     </li>)}</ol>}
-    <div className="employee-notifications-footer"><button onClick={inbox.refresh}>Refresh</button><button className="employee-mark-read" disabled={inbox.saving || !inbox.unreadCount || !inbox.items.length} onClick={() => inbox.markRead(null)}>Mark all as read</button></div>
+    <div className="employee-notifications-footer"><button onClick={inbox.refresh}>Refresh</button><button className="employee-mark-read" disabled={inbox.saving || !inbox.unreadCount || !inbox.items.length} onClick={() => inbox.markRead(null)}>Mark all as read</button><button className="notification-clear" disabled={inbox.saving || inbox.loading || !inbox.items.length} onClick={inbox.clearAll}>Clear notifications</button></div>
   </section></div>
 }

@@ -264,3 +264,5 @@ export function verifyAddress(id, options = {}) { return fetchFromServer(`/addre
 export function getNotifications(options = {}) { return fetchFromServer("/notification/", options) }
 export function markNotificationRead(id) { return fetchFromServer(`/notification/${encodeURIComponent(id)}/read`, { method: "PUT" }) }
 export function markNotificationsRead(throughId) { return fetchFromServer("/notification/read-all", { method: "PUT", body: { throughId } }) }
+
+export function clearNotifications(throughId) { return fetchFromServer("/notification/clear-all", { method: "PUT", body: { throughId } }) }
