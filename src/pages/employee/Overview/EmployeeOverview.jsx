@@ -4,6 +4,7 @@ import Brand from "../../../components/PageUI/Brand.jsx"
 import Icon from "../../../components/PageUI/Icon.jsx"
 import useEmployeeProfile from "../../../hooks/useEmployeeProfile.js"
 import { getAssignment, getAssignments, logout } from "../../../services/apiReader.js"
+import StaffRequests from "../../../components/StaffRequests.jsx"
 import styles from "./EmployeeOverview.module.css"
 
 function storedContactInfo() {
@@ -15,6 +16,100 @@ function formatAssignmentDate(value, options = { dateStyle: "medium", timeStyle:
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return "Not provided"
   return new Intl.DateTimeFormat("en-GB", options).format(date)
+}
+
+function assignmentStartDate(assignment) {
+  const date = assignment?.startTime ? new Date(assignment.startTime) : null
+  return date && !Number.isNaN(date.getTime()) ? date : null
+}
+
+function startOfLocalDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+function addDays(date, days) {
+  const nextDate = new Date(date)
+  nextDate.setDate(nextDate.getDate() + days)
+  return nextDate
+}
+
+function addMonths(date, months) {
+  const nextDate = new Date(date)
+  nextDate.setDate(1)
+  nextDate.setMonth(nextDate.getMonth() + months)
+  return nextDate
+}
+
+function dateKey(date) {
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
+}
+
+function localTimeZoneLabel() {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone || "local time"
+}
+
+function startOfWeek(date) {
+  const start = startOfLocalDay(date)
+  const day = start.getDay()
+  const mondayOffset = day === 0 ? -6 : 1 - day
+  return addDays(start, mondayOffset)
+}
+
+function startOfMonth(date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1)
+}
+
+function endOfMonth(date) {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0)
+}
+
+function calendarWindow(view, selectedDate) {
+  if (view === "day") return { start: startOfLocalDay(selectedDate), length: 1 }
+  if (view === "month") {
+    const monthStart = startOfMonth(selectedDate)
+    const monthEnd = endOfMonth(selectedDate)
+    const start = startOfWeek(monthStart)
+    const end = addDays(startOfWeek(monthEnd), 6)
+    const length = Math.round((end - start) / 86400000) + 1
+    return { start, length }
+  }
+  return { start: startOfWeek(selectedDate), length: 7 }
+}
+
+function calendarRangeLabel(view, selectedDate) {
+  if (view === "day") return formatAssignmentDate(selectedDate, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+  if (view === "month") return formatAssignmentDate(selectedDate, { month: "long", year: "numeric" })
+  const { start } = calendarWindow("week", selectedDate)
+  const end = addDays(start, 6)
+  return `${formatAssignmentDate(start, { day: "numeric", month: "short" })} - ${formatAssignmentDate(end, { day: "numeric", month: "short", year: "numeric" })}`
+}
+
+function buildAssignmentCalendar(assignments, view, selectedDate) {
+  const { start, length } = calendarWindow(view, selectedDate)
+  const end = addDays(start, length - 1)
+  const days = Array.from({ length }, (_, index) => {
+    const date = addDays(start, index)
+    return { date, key: dateKey(date), assignments: [] }
+  })
+  const daysByKey = new Map(days.map((day) => [day.key, day]))
+  const later = []
+  const unscheduled = []
+
+  assignments.forEach((assignment) => {
+    const startDate = assignmentStartDate(assignment)
+    if (!startDate) {
+      unscheduled.push(assignment)
+      return
+    }
+    if (startDate < start) return
+    const day = daysByKey.get(dateKey(startDate))
+    if (day) day.assignments.push(assignment)
+    else if (startDate > end) later.push(assignment)
+  })
+
+  days.forEach((day) => day.assignments.sort((a, b) => assignmentStartDate(a) - assignmentStartDate(b)))
+  later.sort((a, b) => assignmentStartDate(a) - assignmentStartDate(b))
+  return { days, later, unscheduled }
 }
 
 function assignmentStatus(assignment) {
@@ -36,12 +131,15 @@ export default function EmployeeOverview() {
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
   const [activeView, setActiveView] = useState("overview")
+  const [requestType, setRequestType] = useState(null)
   const [notice, setNotice] = useState("")
   const [theme, setTheme] = useState(() => localStorage.getItem("employeeTheme") || "default")
   const [showNotifications, setShowNotifications] = useState(false)
   const [notificationsRead, setNotificationsRead] = useState(false)
   const [assignmentsState, setAssignmentsState] = useState({ items: [], loading: false, error: "" })
   const [assignmentLoadAttempt, setAssignmentLoadAttempt] = useState(0)
+  const [calendarView, setCalendarView] = useState("week")
+  const [selectedDate, setSelectedDate] = useState(() => startOfLocalDay(new Date()))
   const [selectedAssignment, setSelectedAssignment] = useState(null)
   const [assignmentDetailsState, setAssignmentDetailsState] = useState({ loading: false, error: "" })
   const [contactInfo, setContactInfo] = useState(storedContactInfo)
@@ -108,6 +206,19 @@ export default function EmployeeOverview() {
     setAssignmentsState((current) => ({ ...current, loading: true, error: "" }))
     setAssignmentLoadAttempt((value) => value + 1)
   }
+  function changeCalendarView(view) {
+    setCalendarView(view)
+  }
+  function moveCalendar(direction) {
+    setSelectedDate((current) => {
+      if (calendarView === "day") return addDays(current, direction)
+      if (calendarView === "month") return addMonths(current, direction)
+      return addDays(current, direction * 7)
+    })
+  }
+  function jumpToToday() {
+    setSelectedDate(startOfLocalDay(new Date()))
+  }
   async function openAssignmentDetails(assignment) {
     setSelectedAssignment(assignment)
     setAssignmentDetailsState({ loading: true, error: "" })
@@ -147,14 +258,26 @@ export default function EmployeeOverview() {
 
   function renderSchedule() {
     const assignments = assignmentsState.items
+    const calendar = buildAssignmentCalendar(assignments, calendarView, selectedDate)
+    const visibleCalendarCount = calendar.days.reduce((count, day) => count + day.assignments.length, 0)
     return <section className="employee-page-view employee-schedule-view" aria-labelledby="schedule-title">
       <div className="employee-view-heading"><div><p className="employee-eyebrow">Planning</p><h2 id="schedule-title">My Schedule</h2><p>Open an assignment to review the permitted details before work starts.</p></div><button className="employee-secondary-button" onClick={() => changeView("overview")}><Icon name="chevron-left" size={16} /> Overview</button></div>
       {assignmentsState.error && <div className="page-error employee-profile-error" role="alert"><span>{assignmentsState.error}</span><button onClick={retryAssignments}>Try again</button></div>}
-      <div className="employee-week-toolbar"><button aria-label="Previous week" onClick={() => unavailable("Week navigation")}><Icon name="chevron-left" /></button><strong>Assigned work</strong><button aria-label="Next week" onClick={() => unavailable("Week navigation")}><Icon name="chevron-right" /></button></div>
+      <div className="employee-calendar-controls">
+        <div className="employee-week-toolbar"><button aria-label="Previous period" onClick={() => moveCalendar(-1)}><Icon name="chevron-left" /></button><strong>{calendarRangeLabel(calendarView, selectedDate)}</strong><button aria-label="Next period" onClick={() => moveCalendar(1)}><Icon name="chevron-right" /></button></div>
+        <div className="employee-calendar-actions" aria-label="Calendar view controls">
+          {["day", "week", "month"].map((view) => <button key={view} type="button" className={calendarView === view ? "is-active" : ""} onClick={() => changeCalendarView(view)} aria-pressed={calendarView === view}>{view}</button>)}
+          <button type="button" onClick={jumpToToday}>Today</button>
+        </div>
+      </div>
       <div className="employee-schedule-grid">
         {assignmentsState.loading ? <div className="employee-schedule-empty" role="status"><span className="employee-empty-icon"><Icon name="calendar" size={28} /></span><h3>Loading assignments</h3><p>Fetching the work the server permits you to view.</p></div>
           : assignments.length === 0 ? <div className="employee-schedule-empty"><span className="employee-empty-icon"><Icon name="calendar" size={28} /></span><h3>No assignment details available</h3><p>Your assigned work will appear here when the backend returns permitted assignments for your account.</p><button className="employee-outline-button" onClick={retryAssignments}><Icon name="calendar" size={15} /> Check for updates</button></div>
-            : <div className="employee-assignment-list" aria-label="Permitted assignments">{assignments.map((assignment) => <button className="employee-assignment-card" key={assignment.id} type="button" onClick={() => openAssignmentDetails(assignment)}><span><strong>{assignment.name || `Assignment ${assignment.id}`}</strong><small>{formatAssignmentDate(assignment.startTime)} · {assignment.address || "No location provided"}</small></span><em>{assignmentStatus(assignment)}</em><Icon name="chevron-right" size={16} /></button>)}</div>}
+            : <>
+              <div className="employee-calendar-meta"><span>{visibleCalendarCount} assignment{visibleCalendarCount === 1 ? "" : "s"} in this {calendarView}</span><span>Times shown in {localTimeZoneLabel()}</span></div>
+              <div className={`employee-calendar-grid employee-calendar-grid-${calendarView}`} aria-label={`${calendarView} assignment calendar`}>{calendar.days.map((day) => <section className="employee-calendar-day" key={day.key} aria-labelledby={`employee-calendar-day-${day.key}`}><header><span>{formatAssignmentDate(day.date, { weekday: "short" })}</span><strong id={`employee-calendar-day-${day.key}`}>{formatAssignmentDate(day.date, { day: "numeric" })}</strong><small>{formatAssignmentDate(day.date, { month: "short" })}</small></header>{day.assignments.length === 0 ? <p>No work</p> : <div>{day.assignments.map((assignment) => <button className="employee-calendar-event" key={assignment.id} type="button" onClick={() => openAssignmentDetails(assignment)}><time dateTime={assignment.startTime}>{formatAssignmentDate(assignment.startTime, { timeStyle: "short" })}</time><span>{assignment.name || `Assignment ${assignment.id}`}</span><small>{assignment.address || "No location provided"}</small></button>)}</div>}</section>)}</div>
+              {(calendar.later.length > 0 || calendar.unscheduled.length > 0) && <section className="employee-calendar-extra" aria-label="Additional assignments"><h3>More assigned work</h3><div className="employee-assignment-list">{[...calendar.later, ...calendar.unscheduled].map((assignment) => <button className="employee-assignment-card" key={assignment.id} type="button" onClick={() => openAssignmentDetails(assignment)}><span><strong>{assignment.name || `Assignment ${assignment.id}`}</strong><small>{formatAssignmentDate(assignment.startTime)} · {assignment.address || "No location provided"}</small></span><em>{assignmentStatus(assignment)}</em><Icon name="chevron-right" size={16} /></button>)}</div></section>}
+            </>}
       </div>
     </section>
   }
@@ -173,6 +296,8 @@ export default function EmployeeOverview() {
           <div><dt>Status</dt><dd className="employee-detail-status-pill">{assignmentStatus(selectedAssignment)}</dd></div>
           <div><dt>Starts</dt><dd>{formatAssignmentDate(selectedAssignment.startTime)}</dd></div>
           <div><dt>Ends</dt><dd>{formatAssignmentDate(selectedAssignment.estimatedEndTime)}</dd></div>
+          <div><dt>Venue</dt><dd>{selectedAssignment.venueName || "No venue"}</dd></div>
+          <div><dt>Responsible qualifications</dt><dd>{selectedAssignment.assignedEmployeeQualifications?.map(q => q.name).join(", ") || "No qualifications recorded"}</dd></div>
           <div><dt>Location</dt><dd>{selectedAssignment.address || "No location provided"}</dd></div>
           <div><dt>Estimated time</dt><dd>{selectedAssignment.estimatedMinutes ? `${selectedAssignment.estimatedMinutes} minutes` : "Not provided"}</dd></div>
         </dl>
@@ -199,7 +324,7 @@ export default function EmployeeOverview() {
       <section className="employee-stats" aria-label="Shift and leave summary">
         <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => nextAssignment ? openAssignmentDetails(nextAssignment) : changeView("schedule")} onKeyDown={(event) => event.key === "Enter" && (nextAssignment ? openAssignmentDetails(nextAssignment) : changeView("schedule"))}><div className="employee-stat-heading"><h2>Next Shift</h2><span><Icon name="calendar-check" size={16} /></span></div><p className="employee-stat-value">{nextAssignment ? formatAssignmentDate(nextAssignment.startTime, { weekday: "short", day: "numeric", month: "short" }) : "Unavailable"}</p><p className="employee-stat-caption"><Icon name="map-pin" size={12} /> {nextAssignment?.address || nextAssignment?.name || "Shift details are not available yet."}</p></article>
         <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => changeView("schedule")} onKeyDown={(event) => event.key === "Enter" && changeView("schedule")}><div className="employee-stat-heading"><h2>Hours this week</h2><span><Icon name="clock" size={16} /></span></div><p className="employee-stat-value">— <span>hours</span></p><p className="employee-stat-caption">Weekly hours are not available yet.</p><div className="employee-hours-track" aria-hidden="true" /></article>
-        <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => unavailable("Time off requests")} onKeyDown={(event) => event.key === "Enter" && unavailable("Time off requests")}><div className="employee-stat-heading"><h2>Time Off Balance</h2><span><Icon name="circle-check" size={16} /></span></div><p className="employee-stat-value">— <span>days</span></p><span className="employee-time-off-link">Request Time Off →</span><p className="employee-stat-caption">Leave balances are not available yet.</p></article>
+        <article className="employee-stat-card is-clickable" role="button" tabIndex={0} onClick={() => setRequestType("TIME_OFF")} onKeyDown={(event) => event.key === "Enter" && setRequestType("TIME_OFF")}><div className="employee-stat-heading"><h2>Time Off Balance</h2><span><Icon name="circle-check" size={16} /></span></div><p className="employee-stat-value">— <span>days</span></p><span className="employee-time-off-link">Request Time Off →</span><p className="employee-stat-caption">Leave balances are not available yet.</p></article>
       </section>
       <section className="employee-upcoming" aria-labelledby="employee-shifts-title"><h2 id="employee-shifts-title">My Upcoming Shifts</h2>{assignmentsState.loading ? <div className="employee-empty-shifts" role="status"><span className="employee-empty-icon"><Icon name="calendar" size={28} /></span><h3>Loading shifts</h3><p>Fetching permitted assignment details from the backend.</p></div> : upcomingAssignments.length === 0 ? <div className="employee-empty-shifts"><span className="employee-empty-icon"><Icon name="calendar" size={28} /></span><h3>Shift information is unavailable</h3><p>Your upcoming shifts will appear here when scheduling is available.</p><button className="employee-outline-button" onClick={() => changeView("schedule")}>View Schedule <Icon name="chevron-right" size={14} /></button></div> : <div className="employee-assignment-list" aria-label="Upcoming permitted assignments">{upcomingAssignments.map((assignment) => <button className="employee-assignment-card" key={assignment.id} type="button" onClick={() => openAssignmentDetails(assignment)}><span><strong>{assignment.name || `Assignment ${assignment.id}`}</strong><small>{formatAssignmentDate(assignment.startTime)} · {assignment.address || "No location provided"}</small></span><em>{assignmentStatus(assignment)}</em><Icon name="chevron-right" size={16} /></button>)}</div>}</section>
     </>
@@ -217,7 +342,7 @@ export default function EmployeeOverview() {
 
       <main className="employee-main" id="employee-content" tabIndex={-1}>
         <header className="employee-header"><div className="employee-header-title"><h1>{activeView === "schedule" ? "My Schedule" : activeView === "settings" ? "Settings" : "My Overview"}</h1><p>{date} · {greeting}, <span title={identity}>{headerName}</span>.</p></div><div className="employee-header-controls"><button className="employee-icon-button" onClick={() => setShowNotifications(true)} aria-label="Notifications"><Icon name="bell" /></button><span className="employee-avatar" aria-label={identity} title={identity}>{avatar}</span><button className="employee-icon-button employee-settings" onClick={() => changeView("settings")} aria-label="Open settings" title="Open settings"><Icon name="settings" size={16} /></button></div></header>
-        <div className="employee-body"><div className="employee-overview"><div className="employee-overview-inner">{notice && <div className="employee-notice" role="status">{notice}</div>}{activeView === "overview" ? renderOverview() : activeView === "schedule" ? renderSchedule() : renderSettings()}</div></div>{activeView === "overview" && <aside className="employee-actions" aria-label="Employee actions"><div className="employee-actions-intro"><h2>Employee Actions</h2><p>Manage your schedule and requests</p></div><section className="employee-action-section"><h3>Quick Actions</h3><div className="employee-quick-actions"><button onClick={() => unavailable("Shift change requests")}><Icon name="clock" size={16} /> Request shift change</button><button className="employee-sick-button" onClick={() => unavailable("Sick reports")}><Icon name="triangle-alert" size={16} /> Report sick</button><button onClick={() => unavailable("Time off requests")}><Icon name="calendar" size={16} /> Request time off</button></div><p className="employee-unavailable-note">Actions will submit once the backend supports them.</p></section><section className="employee-action-section"><h3>Messages &amp; Updates</h3><button className="employee-update-card" onClick={() => setNotice("Notifications are not connected to the backend yet.")}><span><Icon name="bell" size={14} /></span><span><strong>Updates unavailable</strong><small>Schedule updates are not available yet.</small></span></button></section><section className="employee-action-section employee-account"><h3>Your Account</h3><dl><div><dt>Email</dt><dd>{identity}</dd></div><div><dt>Phone</dt><dd>{loading ? "Loading…" : error && phoneNumber === "Not provided" ? "Unavailable" : phoneNumber}</dd></div></dl></section></aside>}</div>
+        <div className="employee-body"><div className="employee-overview"><div className="employee-overview-inner">{notice && <div className="employee-notice" role="status">{notice}</div>}{(activeView === "overview" || requestType) && <StaffRequests requestType={requestType} onClose={() => setRequestType(null)} assignments={assignmentsState.items.filter(item => item.assignedToCurrentUser === true || String(item.assignedEmployeeId) === String(user?.id))} />}{activeView === "overview" ? renderOverview() : activeView === "schedule" ? renderSchedule() : renderSettings()}</div></div>{activeView === "overview" && <aside className="employee-actions" aria-label="Employee actions"><div className="employee-actions-intro"><h2>Employee Actions</h2><p>Manage your schedule and requests</p></div><section className="employee-action-section"><h3>Quick Actions</h3><div className="employee-quick-actions"><button onClick={() => setRequestType("SHIFT_CHANGE")}><Icon name="clock" size={16} /> Request shift change</button><button className="employee-sick-button" onClick={() => setRequestType("SICK")}><Icon name="triangle-alert" size={16} /> Report sick</button><button onClick={() => setRequestType("TIME_OFF")}><Icon name="calendar" size={16} /> Request time off</button></div><p className="employee-unavailable-note">Submit requests to your administrator and track their status below.</p></section><section className="employee-action-section"><h3>Messages &amp; Updates</h3><button className="employee-update-card" onClick={() => setNotice("Notifications are not connected to the backend yet.")}><span><Icon name="bell" size={14} /></span><span><strong>Updates unavailable</strong><small>Schedule updates are not available yet.</small></span></button></section><section className="employee-action-section employee-account"><h3>Your Account</h3><dl><div><dt>Email</dt><dd>{identity}</dd></div><div><dt>Phone</dt><dd>{loading ? "Loading…" : error && phoneNumber === "Not provided" ? "Unavailable" : phoneNumber}</dd></div></dl></section></aside>}</div>
       </main>
       {renderAssignmentDetails()}
       {showNotifications && <div className="employee-overlay" role="presentation" onClick={() => setShowNotifications(false)}><section className="employee-notifications-panel" role="dialog" aria-modal="true" aria-labelledby="notifications-title" onClick={(event) => event.stopPropagation()}><div className="employee-overlay-heading"><div><p className="employee-eyebrow">Inbox</p><h2 id="notifications-title">Notifications</h2></div><button onClick={() => setShowNotifications(false)} aria-label="Close notifications">×</button></div><div className="employee-notifications-empty"><Icon name="bell" size={24} /><h3>{notificationsRead ? "You're all caught up" : "No notifications yet"}</h3><p>New schedule and account updates will appear here when the backend provides them.</p></div><div className="employee-notifications-footer"><button className="employee-mark-read" onClick={markAllNotificationsRead}>Mark all as read</button></div></section></div>}

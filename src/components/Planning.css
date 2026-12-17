@@ -1,0 +1,12 @@
+
+.planning-panel { background:var(--admin-card, var(--employee-card, white)); color:inherit; border:1px solid #8884; border-radius:12px; padding:20px; margin:16px 0; }
+.planning-panel header, .planning-actions { display:flex; gap:12px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
+.planning-panel h3 { margin:0 0 12px; }
+.planning-panel form { display:grid; gap:12px; max-width:650px; }
+.planning-panel label { display:grid; gap:6px; }
+.planning-panel input, .planning-panel textarea, .planning-panel select { font:inherit; padding:10px; border:1px solid #8887; border-radius:6px; background:transparent; color:inherit; width:100%; box-sizing:border-box; }
+.planning-panel button { font:inherit; padding:8px 12px; border:1px solid #8887; border-radius:6px; cursor:pointer; }
+.planning-panel button:disabled { opacity:.5; cursor:wait; }
+.planning-panel article { padding:14px 0; border-top:1px solid #8884; }
+.planning-panel article p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.planning-panel [role=alert] { color:#b42318; }

@@ -16,9 +16,11 @@ export async function fetchFromServer(url, options = {}) {
   const body = hasBody && typeof optionBody !== "string" ? JSON.stringify(optionBody) : optionBody
   if (hasBody && typeof optionBody !== "string") headers["Content-Type"] ??= "application/json"
 
+  const timeoutSignal = AbortSignal.timeout(20000)
+  const signal = restOptions.signal ? AbortSignal.any([restOptions.signal, timeoutSignal]) : timeoutSignal
   const response = await fetch(
     /^https?:\/\//.test(url) ? url : `${BACKEND_URL}${url.startsWith("/") ? "" : "/"}${url}`,
-    { ...restOptions, method, headers, ...(hasBody ? { body } : {}) },
+    { ...restOptions, signal, method, headers, ...(hasBody ? { body } : {}) },
   )
 
   if (response.headers.has("X-Refresh-Token")) localStorage.setItem("jwtToken", response.headers.get("X-Refresh-Token"))
@@ -247,3 +249,9 @@ export function isTokenValid(token) {
   if (!token) return Promise.resolve(false)
   return fetchFromServer("/auth/token-validation", { method: "POST", headers: { Authorization: `Bearer ${token}` }, includeAuth: false }).then(() => true).catch(() => false)
 }
+
+export function getVenues(options = {}) { return fetchFromServer("/venue/all", options) }
+export function saveVenue(id, { name, address, notes, active }) { const body = { name, address, notes, active }; return fetchFromServer(id == null ? "/venue/" : `/venue/${id}`, { method: id == null ? "POST" : "PUT", body }) }
+export function getStaffRequests(options = {}) { return fetchFromServer("/staff-request/", options) }
+export function createStaffRequest(body) { return fetchFromServer("/staff-request/", { method: "POST", body }) }
+export function reviewStaffRequest(id, status, version) { return fetchFromServer(`/staff-request/${id}`, { method: "PUT", body: { status, version } }) }

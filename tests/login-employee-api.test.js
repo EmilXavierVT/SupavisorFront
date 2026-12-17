@@ -1,6 +1,6 @@
 import { after, beforeEach, test } from "node:test"
 import assert from "node:assert/strict"
-import { clearAssignmentResponsible, fetchFromServer, getStoredUser, login, logout, setAssignmentResponsible, getAssignment } from "../src/services/apiReader.js"
+import { clearAssignmentResponsible, fetchFromServer, getStoredUser, login, logout, setAssignmentResponsible, getAssignment, saveVenue, createStaffRequest, reviewStaffRequest, getStaffRequests } from "../src/services/apiReader.js"
 
 const originalFetch = globalThis.fetch
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
@@ -112,4 +112,44 @@ test("a rejected responsible person surfaces the server message and status", asy
   globalThis.fetch = async () => new Response(JSON.stringify({ status: 400, msg: "Employee is deactivated and cannot be assigned" }), { status: 400, headers: { "content-type": "application/json" } })
   values.set("jwtToken", "jwt")
   await assert.rejects(() => setAssignmentResponsible(5, 12), (error) => error.status === 400 && error.message === "Employee is deactivated and cannot be assigned")
+})
+
+
+test("venue edits send only editable fields, not server metadata", async () => {
+  values.set("jwtToken", "jwt")
+  let body
+  globalThis.fetch = async (url, options) => {
+    assert.ok(url.endsWith("/venue/4"))
+    body = JSON.parse(options.body)
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } })
+  }
+  await saveVenue(4, { id: 4, tenantId: 99, name: "Hall", address: "Harbour 1", notes: "", active: false })
+  assert.deepEqual(body, { name: "Hall", address: "Harbour 1", notes: "", active: false })
+})
+
+test("staff request errors preserve the server's validation message", async () => {
+  values.set("jwtToken", "jwt")
+  globalThis.fetch = async () => new Response(JSON.stringify({ message: "Assigned work not found" }), { status: 404 })
+  await assert.rejects(() => createStaffRequest({ type: "SHIFT_CHANGE", assignmentId: 99 }), error => error.status === 404 && error.message === "Assigned work not found")
+})
+
+test("staff review sends the version to prevent overwriting another decision", async () => {
+  values.set("jwtToken", "jwt")
+  globalThis.fetch = async (url, options) => {
+    assert.ok(url.endsWith("/staff-request/3"))
+    assert.deepEqual(JSON.parse(options.body), { status: "APPROVED", version: 2 })
+    return new Response(JSON.stringify({ message: "This request has already changed" }), { status: 409 })
+  }
+  await assert.rejects(() => reviewStaffRequest(3, "APPROVED", 2), error => error.status === 409)
+})
+
+test("request loading retains caller cancellation while adding a timeout", async () => {
+  values.set("jwtToken", "jwt")
+  const controller = new AbortController()
+  globalThis.fetch = async (url, options) => {
+    controller.abort()
+    assert.equal(options.signal.aborted, true)
+    throw options.signal.reason
+  }
+  await assert.rejects(() => getStaffRequests({ signal: controller.signal }), error => error.name === "AbortError")
 })

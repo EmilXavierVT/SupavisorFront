@@ -3,10 +3,13 @@ import { AlignLeft, Bell, Calendar, FileText, LogOut, MapPin, Moon, Package, Plu
 import { useNavigate } from "react-router"
 import { activateAssignment, clearAssignmentResponsible, createAssignment, createEconomicCustomer, createEconomicProduct, createProject, createQualification, createRole, createUser, deactivateAssignment, delegateAssignment, deleteAssignment, deleteProject, deleteQualification, deleteRole, getAssignmentDelegations, getAssignments, getEconomicCustomers, getEconomicProducts, getProjects, getQualifications, getRolesByTenant, getStoredUser, getUsersByTenant, logout, removeAssignmentDelegation, setAssignmentResponsible, toggleUserActivation, updateAssignment, updateProject, updateQualification, updateUser, updateUserCustomRoles, updateUserQualifications } from "../../services/apiReader.js"
 import Brand from "../../components/PageUI/Brand.jsx"
+import Venues from "../../components/Venues.jsx"
+import StaffRequests from "../../components/StaffRequests.jsx"
+import { getVenues } from "../../services/apiReader.js"
 import styles from "./AdminDashboard.module.css"
 
 const navItems = [
-  ["Overview", AlignLeft], ["Users", Users], ["Roles", ShieldCheck], ["Qualifications", ShieldCheck], ["Assignments", Calendar], ["Projects", FileText], ["Customers", Users], ["Products", Package],
+  ["Overview", AlignLeft], ["Users", Users], ["Roles", ShieldCheck], ["Qualifications", ShieldCheck], ["Assignments", Calendar], ["Projects", FileText], ["Venues", MapPin], ["Staff requests", Bell], ["Customers", Users], ["Products", Package],
 ]
 
 const themePalettes = {
@@ -30,7 +33,7 @@ const customColorFallbacks = {
 }
 
 const emptyEmployeeForm = { name: "", email: "", phone: "", roles: ["Kitchen"], accessLevel: "Employee" }
-const emptyAssignmentForm = { name: "", address: "", estimatedMinutes: "", cost: "", assignedEmployeeId: "", startTime: "", isActive: true, productIds: [] }
+const emptyAssignmentForm = { venueId: "", version: null, name: "", address: "", estimatedMinutes: "", cost: "", assignedEmployeeId: "", startTime: "", isActive: true, productIds: [] }
 const emptyUserForm = { name: "", email: "", phoneNumber: "", role: "USER", customRoleIds: [], qualificationIds: [] }
 const emptyProjectForm = { name: "", description: "", status: "DRAFT", assignmentIds: [], customerId: "" }
 const emptyCustomerForm = { name: "", email: "", address: "", postalCode: "", city: "", country: "Denmark", currency: "DKK", customerGroupNumber: "1", paymentTermsNumber: "1", vatZoneNumber: "1" }
@@ -116,9 +119,10 @@ export default function AdminDashboard() {
   const [customColors, setCustomColors] = useState(() => {
     try { return JSON.parse(localStorage.getItem("adminCustomColors")) || {} } catch { return {} }
   })
-  const [backendData, setBackendData] = useState({ employees: [], roles: [], qualifications: [], assignments: [], projects: [], customers: [], products: [], loading: true, error: "", failedSources: [] })
+  const [backendData, setBackendData] = useState({ employees: [], roles: [], qualifications: [], venues: [], assignments: [], projects: [], customers: [], products: [], loading: true, error: "", failedSources: [] })
   const [reloadKey, setReloadKey] = useState(0)
   const [selectedScheduleItem, setSelectedScheduleItem] = useState(null)
+  const [movingAssignmentId, setMovingAssignmentId] = useState(null)
   const [draggedScheduleItem, setDraggedScheduleItem] = useState(null)
   const [delegations, setDelegations] = useState({ assignmentId: null, items: [], loading: false, error: "" })
   const [delegationReloadKey, setDelegationReloadKey] = useState(0)
@@ -144,6 +148,7 @@ export default function AdminDashboard() {
         ["employees", "Users", () => getUsersByTenant(user.tenantId, options)],
         ["roles", "Roles", () => getRolesByTenant(user.tenantId, options)],
         ["qualifications", "Qualifications", () => getQualifications(options)],
+        ["venues", "Venues", () => getVenues(options)],
         ["assignments", "Assignments", () => getAssignments(options)],
         ["projects", "Projects", () => getProjects(options)],
         ["customers", "Customers", () => getEconomicCustomers(options)],
@@ -278,14 +283,23 @@ export default function AdminDashboard() {
     return Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== null && value !== undefined && value !== ""))
   }
 
-  function moveAssignmentToDate(item, day) {
-    if (!item?.assignment) return
-    const currentDate = assignmentDate(item.assignment)
+  async function moveAssignmentToDate(item, day) {
+    if (!item?.assignment || movingAssignmentId != null) return
+    const assignment = backendAssignments.find(a => a.id === item.assignment.id) || item.assignment
+    const currentDate = assignmentDate(assignment)
     const nextDate = new Date(day)
     nextDate.setHours(currentDate?.getHours() ?? 9, currentDate?.getMinutes() ?? 0, 0, 0)
-    runAction("Assignment moved on the calendar.", () => updateAssignment(item.assignment.id, assignmentRequestBody({ ...item.assignment, startTime: formatLocalDateTime(nextDate), date: undefined, estimatedEndTime: undefined })))
-    setSelectedScheduleItem({ ...item, assignment: { ...item.assignment, startTime: formatLocalDateTime(nextDate) } })
+    setMovingAssignmentId(assignment.id)
     setDraggedScheduleItem(null)
+    try {
+      const updated = await updateAssignment(assignment.id, { ...assignment, startTime: formatLocalDateTime(nextDate), estimatedEndTime: null })
+      setBackendData(current => ({ ...current, assignments: current.assignments.map(a => a.id === updated.id ? { ...a, ...updated } : a) }))
+      setSelectedScheduleItem({ ...item, assignment: { ...assignment, ...updated }, date: new Date(updated.startTime) })
+      setNotice("Assignment moved on the calendar.")
+    } catch (error) {
+      setNotice(error.message || "Could not move assignment.")
+      if (error.status === 409) setReloadKey(key => key + 1)
+    } finally { setMovingAssignmentId(null) }
   }
 
   function markAllNotificationsRead() {
@@ -347,7 +361,7 @@ export default function AdminDashboard() {
   async function runAction(successMessage, action) {
     try {
       const actionMessage = await action()
-      setNotice(actionMessage || successMessage)
+      setNotice(typeof actionMessage === "string" && actionMessage ? actionMessage : successMessage)
       setReloadKey((key) => key + 1)
     } catch (error) {
       setNotice(error.message || "Action failed")
@@ -595,6 +609,10 @@ export default function AdminDashboard() {
   function submitAssignmentForm(event) {
     event.preventDefault()
     const payload = assignmentRequestBody({
+      notes: backendAssignments.find(a => a.id === editingAssignmentId)?.notes,
+      resourceRequirements: backendAssignments.find(a => a.id === editingAssignmentId)?.resourceRequirements || [],
+      version: assignmentForm.version,
+      venueId: assignmentForm.venueId ? Number(assignmentForm.venueId) : null,
       name: assignmentForm.name.trim(),
       address: assignmentForm.address.trim() || null,
       estimatedMinutes: assignmentForm.estimatedMinutes ? Number(assignmentForm.estimatedMinutes) : null,
@@ -612,11 +630,11 @@ export default function AdminDashboard() {
       setAssignmentFormError("An assignment with this name already exists.")
       return
     }
-    if (payload.estimatedMinutes !== null && (!Number.isFinite(payload.estimatedMinutes) || payload.estimatedMinutes <= 0)) {
+    if (payload.estimatedMinutes != null && (!Number.isFinite(payload.estimatedMinutes) || payload.estimatedMinutes <= 0)) {
       setAssignmentFormError("Estimated minutes must be a positive number.")
       return
     }
-    if (payload.cost !== null && (!Number.isFinite(payload.cost) || payload.cost < 0)) {
+    if (payload.cost != null && (!Number.isFinite(payload.cost) || payload.cost < 0)) {
       setAssignmentFormError("Cost cannot be negative.")
       return
     }
@@ -638,7 +656,7 @@ export default function AdminDashboard() {
   function updateAssignmentAction(assignment) {
     setAssignmentModalMode("edit")
     setEditingAssignmentId(assignment.id)
-    setAssignmentForm({ name: assignment.name || "", address: assignment.address || "", estimatedMinutes: assignment.estimatedMinutes ?? "", cost: assignment.cost ?? "", assignedEmployeeId: assignment.assignedEmployeeId ?? "", startTime: (assignment.startTime || assignment.date) ? (assignment.startTime || assignment.date).slice(0, 16) : "", isActive: assignment.isActive !== false, productIds: assignment.productIds || assignment.products?.map((product) => product.id).filter(Boolean) || [] })
+    setAssignmentForm({ venueId: assignment.venueId ?? "", version: assignment.version, name: assignment.name || "", address: assignment.address || "", estimatedMinutes: assignment.estimatedMinutes ?? "", cost: assignment.cost ?? "", assignedEmployeeId: assignment.assignedEmployeeId ?? "", startTime: (assignment.startTime || assignment.date) ? (assignment.startTime || assignment.date).slice(0, 16) : "", isActive: assignment.isActive !== false, productIds: assignment.productIds || assignment.products?.map((product) => product.id).filter(Boolean) || [] })
     setAssignmentFormError("")
     setShowAssignmentModal(true)
   }
@@ -757,6 +775,11 @@ export default function AdminDashboard() {
     }
   }
 
+  function qualificationNames(employeeId, fallback = []) {
+    const qualifications = backendEmployees.find(employee => String(employee.id) === String(employeeId))?.qualifications || fallback
+    return qualifications.map(q => q.name).filter(Boolean).join(", ") || "No qualifications recorded"
+  }
+
   function renderAssignedEmployees(assignment) {
     const assignedIds = new Set(delegations.items.map((item) => String(item.employeeId)))
     const candidates = activeEmployees.filter((employee) => !assignedIds.has(String(employee.id)) && String(employee.id) !== String(assignment.assignedEmployeeId ?? ""))
@@ -766,10 +789,10 @@ export default function AdminDashboard() {
     return <section aria-labelledby={`assigned-employees-${assignment.id}`}><h3 id={`assigned-employees-${assignment.id}`}>Assigned employees</h3>
       {delegations.loading && delegations.items.length === 0 ? <p className="admin-delegation-empty" role="status">Loading assigned employees…</p>
         : delegations.items.length === 0 && !assignment.assignedEmployeeId ? (!delegations.error && <p className="admin-delegation-empty">No employees are assigned to this assignment yet.</p>)
-          : <ul className="admin-delegation-list">{assignment.assignedEmployeeId && <li key="responsible"><span><strong>{assignment.assignedEmployeeName || `User ${assignment.assignedEmployeeId}`}</strong><small>Responsible</small></span>{!responsibleFormOpen && <button type="button" className="admin-delegation-edit" onClick={() => setResponsibleFormOpen(true)} disabled={delegationSaving} aria-label="Change responsible employee" title="Change responsible employee"><UserPen size={14} /></button>}</li>}{delegations.items.map((delegation) => <li key={delegation.employeeId}><span><strong>{delegation.employeeName || delegation.employeeEmail || `User ${delegation.employeeId}`}</strong><small>Assigned by {delegation.delegatedBy || "unknown"} · {formatAssignedAt(delegation.delegatedAt)}</small></span><button type="button" onClick={() => unassignEmployeeAction(assignment, delegation)} disabled={delegationSaving} aria-label={`Remove ${delegation.employeeName || delegation.employeeEmail || "employee"} from this assignment`} title="Remove employee"><X size={14} /></button></li>)}</ul>}
+          : <ul className="admin-delegation-list">{assignment.assignedEmployeeId && <li key="responsible"><span><strong>{assignment.assignedEmployeeName || `User ${assignment.assignedEmployeeId}`}</strong><small>Responsible · {qualificationNames(assignment.assignedEmployeeId, assignment.assignedEmployeeQualifications)}</small></span>{!responsibleFormOpen && <button type="button" className="admin-delegation-edit" onClick={() => setResponsibleFormOpen(true)} disabled={delegationSaving} aria-label="Change responsible employee" title="Change responsible employee"><UserPen size={14} /></button>}</li>}{delegations.items.map((delegation) => <li key={delegation.employeeId}><span><strong>{delegation.employeeName || delegation.employeeEmail || `User ${delegation.employeeId}`}</strong><small>Qualifications: {qualificationNames(delegation.employeeId)}</small><small>Assigned by {delegation.delegatedBy || "unknown"} · {formatAssignedAt(delegation.delegatedAt)}</small></span><button type="button" onClick={() => unassignEmployeeAction(assignment, delegation)} disabled={delegationSaving} aria-label={`Remove ${delegation.employeeName || delegation.employeeEmail || "employee"} from this assignment`} title="Remove employee"><X size={14} /></button></li>)}</ul>}
       {responsibleFormOpen ? <form className="admin-delegation-form" onSubmit={(event) => changeResponsibleAction(event, assignment)}><select value={responsibleEmployeeId} onChange={(event) => { setResponsibleEmployeeId(event.target.value); setDelegations((current) => ({ ...current, error: "" })) }} aria-label="New responsible employee" disabled={delegationSaving} autoFocus><option value="">Choose responsible</option>{responsibleCandidates.map((employee) => <option key={employee.id} value={employee.id}>{employeeLabel(employee)}{assignedIds.has(String(employee.id)) ? " (assigned)" : ""}</option>)}</select><button type="submit" className="admin-control-primary" disabled={delegationSaving || !responsibleEmployeeId}>{delegationSaving ? "Saving…" : "Save"}</button><button type="button" className="admin-delegation-change" onClick={() => { setResponsibleFormOpen(false); setResponsibleEmployeeId("") }} disabled={delegationSaving}>Cancel</button></form>
         : !assignment.assignedEmployeeId && <button type="button" className="admin-delegation-change admin-delegation-set-responsible" onClick={() => setResponsibleFormOpen(true)} disabled={delegationSaving}>Set responsible employee</button>}
-      {canAssign ? <form className="admin-delegation-form" onSubmit={(event) => assignEmployeeAction(event, assignment)}><select value={delegateEmployeeId} onChange={(event) => { setDelegateEmployeeId(event.target.value); setDelegations((current) => ({ ...current, error: "" })) }} aria-label="Employee to assign" disabled={delegationSaving || candidates.length === 0}><option value="">{candidates.length === 0 ? "No more active employees" : "Choose an employee"}</option>{candidates.map((employee) => <option key={employee.id} value={employee.id}>{employeeLabel(employee)}</option>)}</select><button type="submit" className="admin-control-primary" disabled={delegationSaving || !delegateEmployeeId}>{delegationSaving ? "Saving…" : "Assign employee"}</button></form>
+      {canAssign ? <form className="admin-delegation-form" onSubmit={(event) => assignEmployeeAction(event, assignment)}><select value={delegateEmployeeId} onChange={(event) => { setDelegateEmployeeId(event.target.value); setDelegations((current) => ({ ...current, error: "" })) }} aria-label="Employee to assign" disabled={delegationSaving || candidates.length === 0}><option value="">{candidates.length === 0 ? "No more active employees" : "Choose an employee"}</option>{candidates.map((employee) => <option key={employee.id} value={employee.id}>{employeeLabel(employee)} · {qualificationNames(employee.id)}</option>)}</select><button type="submit" className="admin-control-primary" disabled={delegationSaving || !delegateEmployeeId}>{delegationSaving ? "Saving…" : "Assign employee"}</button></form>
         : <p className="admin-delegation-empty">Employees can only be assigned to active assignments that have not started.</p>}
       {delegations.error && <span className="admin-form-error" role="alert">{delegations.error}</span>}
     </section>
@@ -950,7 +973,7 @@ export default function AdminDashboard() {
       return <aside className="admin-controls-panel" aria-label="Schedule controls"><div><p className="admin-eyebrow">Quick actions</p><h2>Schedule Controls</h2><p>Create work, group it into projects, or select an event on the calendar to edit it.</p></div><section><h3>Create</h3><div className="admin-quick-action-grid"><button className="admin-quick-action-card is-primary" onClick={createAssignmentAction}><Plus size={18} /><strong>New assignment</strong><span>Schedule work with start time, employee, cost, and duration.</span></button><button className="admin-quick-action-card" onClick={createProjectAction}><FileText size={18} /><strong>New project</strong><span>Group assignment IDs and track project status.</span></button></div></section><section><h3>Calendar selection</h3><div className="admin-selected-empty"><Search size={22} /><p>Select an assignment on the calendar to edit, deactivate, delete, or adjust its project membership.</p></div></section></aside>
     }
 
-    return <aside className="admin-controls-panel" aria-label="Schedule controls"><div><p className="admin-eyebrow">Selected work</p><h2>{selectedProject?.name || "No project"}</h2><p>{selectedProject ? `${selectedProject.status || "DRAFT"} · ` : "Standalone · "}Assignment #{selectedAssignment.id}</p></div><section><h3>Assignment Info</h3><div className="admin-selected-empty"><strong>{selectedAssignment.name}</strong><p>{selectedAssignment.startTime ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedAssignment.startTime)) : "No scheduled start"}</p><p>{selectedAssignment.estimatedEndTime ? `Ends ${new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(new Date(selectedAssignment.estimatedEndTime))}` : "No estimated end"}</p><p>{selectedAssignment.address || "No address"}</p><p>{selectedAssignment.estimatedMinutes ? `${selectedAssignment.estimatedMinutes} minutes` : "No time estimate"} · {selectedAssignment.cost ?? "No cost"}</p><p>{selectedResponsible ? `Responsible: ${responsibleLabel(selectedResponsible)}` : "No responsible person"}</p></div></section>{renderAssignedEmployees(selectedAssignment)}<section><h3>Actions</h3><div className="admin-quick-action-grid"><button className="admin-quick-action-card is-primary" onClick={() => updateAssignmentAction(selectedAssignment)}><Calendar size={18} /><strong>Edit assignment</strong><span>Change schedule, employee, address, cost, or duration.</span></button><button className="admin-quick-action-card" onClick={() => toggleAssignmentAction(selectedAssignment)}><ShieldCheck size={18} /><strong>{selectedAssignment.isActive === false ? "Activate" : "Deactivate"}</strong><span>{selectedAssignment.isActive === false ? "Make this assignment selectable again." : "Keep history but hide it from active work."}</span></button><button className="admin-quick-action-card" onClick={() => deleteAssignmentAction(selectedAssignment)}><X size={18} /><strong>Delete</strong><span>Only succeeds if the backend says it is not in use.</span></button>{selectedProject && <button className="admin-quick-action-card" onClick={() => updateProjectAction(selectedProject)}><FileText size={18} /><strong>Edit project</strong><span>Adjust status or assignment IDs.</span></button>}</div></section></aside>
+    return <aside className="admin-controls-panel" aria-label="Schedule controls"><div><p className="admin-eyebrow">Selected work</p><h2>{selectedProject?.name || "No project"}</h2><p>{selectedProject ? `${selectedProject.status || "DRAFT"} · ` : "Standalone · "}Assignment #{selectedAssignment.id}</p></div><section><h3>Assignment Info</h3><div className="admin-selected-empty"><strong>{selectedAssignment.name}</strong><p>{selectedAssignment.startTime ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedAssignment.startTime)) : "No scheduled start"}</p><p>{selectedAssignment.estimatedEndTime ? `Ends ${new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(new Date(selectedAssignment.estimatedEndTime))}` : "No estimated end"}</p><p>{selectedAssignment.venueName || "No venue"}</p><p>{selectedAssignment.address || "No address"}</p><p>Responsible qualifications: {qualificationNames(selectedAssignment.assignedEmployeeId, selectedAssignment.assignedEmployeeQualifications)}</p><p>{selectedAssignment.estimatedMinutes ? `${selectedAssignment.estimatedMinutes} minutes` : "No time estimate"} · {selectedAssignment.cost ?? "No cost"}</p><p>{selectedResponsible ? `Responsible: ${responsibleLabel(selectedResponsible)}` : "No responsible person"}</p></div></section>{renderAssignedEmployees(selectedAssignment)}<section><h3>Actions</h3><div className="admin-quick-action-grid"><button className="admin-quick-action-card is-primary" onClick={() => updateAssignmentAction(selectedAssignment)}><Calendar size={18} /><strong>Edit assignment</strong><span>Change schedule, employee, address, cost, or duration.</span></button><button className="admin-quick-action-card" onClick={() => toggleAssignmentAction(selectedAssignment)}><ShieldCheck size={18} /><strong>{selectedAssignment.isActive === false ? "Activate" : "Deactivate"}</strong><span>{selectedAssignment.isActive === false ? "Make this assignment selectable again." : "Keep history but hide it from active work."}</span></button><button className="admin-quick-action-card" onClick={() => deleteAssignmentAction(selectedAssignment)}><X size={18} /><strong>Delete</strong><span>Only succeeds if the backend says it is not in use.</span></button>{selectedProject && <button className="admin-quick-action-card" onClick={() => updateProjectAction(selectedProject)}><FileText size={18} /><strong>Edit project</strong><span>Adjust status or assignment IDs.</span></button>}</div></section></aside>
   }
 
   function renderAdminHub() {
@@ -979,6 +1002,8 @@ export default function AdminDashboard() {
   }
 
   function renderEntityPage() {
+    if (activePage === "Venues") return <Venues onChange={() => setReloadKey(key => key + 1)} />
+    if (activePage === "Staff requests") return <StaffRequests admin employees={backendEmployees} assignments={backendAssignments} />
     const matchesSearch = (...values) => {
       if (!entitySearch) return true
       return values.some((value) => String(value ?? "").toLowerCase().includes(entitySearch))
@@ -1062,7 +1087,7 @@ export default function AdminDashboard() {
     if (activePage === "Assignments") {
       const assignments = backendAssignments.filter((assignment) => matchesSearch(assignment.name, assignment.address, assignment.id, assignment.assignedEmployeeId, assignment.assignedEmployeeName, assignment.assignedEmployees?.map((item) => item.employeeName || item.employeeEmail).join(" ")))
       const assignedNames = (assignment) => [assignment.assignedEmployeeName, ...(assignment.assignedEmployees || []).map((item) => item.employeeName || item.employeeEmail)].filter(Boolean)
-      return <section className="admin-hub-card"><div className="admin-hub-card-heading"><div><h3>Assignments</h3><p>Create and manage assignment templates. Deactivate assignments that are in use.</p></div><button type="button" className="admin-control-primary" onClick={createAssignmentAction}><Plus size={15} /> Create assignment</button></div>{assignments.length === 0 ? <div className="admin-hub-empty"><Calendar size={24} /><p>No assignments match the current search.</p></div> : <div className="admin-assignment-list">{assignments.map((assignment) => <article className="admin-assignment-card" key={assignment.id}><strong>{assignment.name}</strong><small>{assignment.address || "No address"} · {assignment.estimatedMinutes ? `${assignment.estimatedMinutes} min` : "No estimate"} · {assignment.cost ?? "No cost"} · {(assignment.productIds?.length ?? assignment.products?.length ?? 0)} products</small>{renderResponsiblePicker(assignment)}<small className="admin-assignment-employees">{assignedNames(assignment).length === 0 ? "No employees assigned" : `Employees: ${assignedNames(assignment).join(", ")}`}</small><div className="admin-modal-actions"><button type="button" onClick={() => updateAssignmentAction(assignment)}>Edit</button><button type="button" onClick={() => setAssignEmployeesFor(assignment)}>Employees</button><button type="button" onClick={() => toggleAssignmentAction(assignment)}>{assignment.isActive === false ? "Activate" : "Deactivate"}</button><button type="button" onClick={() => deleteAssignmentAction(assignment)}>Delete</button></div><em className={assignment.isActive === false ? "is-needed" : "is-staffed"}>{assignment.isActive === false ? "Inactive" : assignedNames(assignment).length > 0 ? `${assignedNames(assignment).length} assigned` : "Active"}</em></article>)}</div>}</section>
+      return <section className="admin-hub-card"><div className="admin-hub-card-heading"><div><h3>Assignments</h3><p>Create and manage assignment templates. Deactivate assignments that are in use.</p></div><button type="button" className="admin-control-primary" onClick={createAssignmentAction}><Plus size={15} /> Create assignment</button></div>{assignments.length === 0 ? <div className="admin-hub-empty"><Calendar size={24} /><p>No assignments match the current search.</p></div> : <div className="admin-assignment-list">{assignments.map((assignment) => <article className="admin-assignment-card" key={assignment.id}><strong>{assignment.name}</strong><small>{assignment.venueName || "No venue"}</small><small>Responsible qualifications: {qualificationNames(assignment.assignedEmployeeId, assignment.assignedEmployeeQualifications)}</small><small>{assignment.address || "No address"} · {assignment.estimatedMinutes ? `${assignment.estimatedMinutes} min` : "No estimate"} · {assignment.cost ?? "No cost"} · {(assignment.productIds?.length ?? assignment.products?.length ?? 0)} products</small>{renderResponsiblePicker(assignment)}<small className="admin-assignment-employees">{assignedNames(assignment).length === 0 ? "No employees assigned" : `Employees: ${assignedNames(assignment).join(", ")}`}</small><div className="admin-modal-actions"><button type="button" onClick={() => updateAssignmentAction(assignment)}>Edit</button><button type="button" onClick={() => setAssignEmployeesFor(assignment)}>Employees</button><button type="button" onClick={() => toggleAssignmentAction(assignment)}>{assignment.isActive === false ? "Activate" : "Deactivate"}</button><button type="button" onClick={() => deleteAssignmentAction(assignment)}>Delete</button></div><em className={assignment.isActive === false ? "is-needed" : "is-staffed"}>{assignment.isActive === false ? "Inactive" : assignedNames(assignment).length > 0 ? `${assignedNames(assignment).length} assigned` : "Active"}</em></article>)}</div>}</section>
     }
 
     if (activePage === "Projects") {
@@ -1108,12 +1133,12 @@ export default function AdminDashboard() {
                 const items = scheduledProjectItemsForDay(day)
                 const isToday = sameDay(day, today)
                 const inMonth = day.getMonth() === today.getMonth()
-                return <div className={`admin-calendar-day${inMonth ? "" : " is-muted"}${isToday ? " is-today" : ""}`} key={day.toISOString()} onDragOver={(event) => event.preventDefault()} onDrop={() => moveAssignmentToDate(draggedScheduleItem, day)}><div className="admin-calendar-date"><span>{day.getDate()}</span></div>{items.length === 0 ? <p className="admin-calendar-empty">No work</p> : items.map((item) => <button type="button" draggable className="admin-calendar-event" key={`${item.project?.id || "standalone"}-${item.assignment.id}`} onClick={() => setSelectedScheduleItem(item)} onDragStart={() => setDraggedScheduleItem(item)}><strong>{item.project?.name || "No project"}</strong><span>{item.assignment.name}</span><small>{new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(item.date)}</small></button>)}</div>
+                return <div className={`admin-calendar-day${inMonth ? "" : " is-muted"}${isToday ? " is-today" : ""}`} key={day.toISOString()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); moveAssignmentToDate(draggedScheduleItem, day) }}><div className="admin-calendar-date"><span>{day.getDate()}</span></div>{items.length === 0 ? <p className="admin-calendar-empty">No work</p> : items.map((item) => <button type="button" draggable={movingAssignmentId == null} disabled={movingAssignmentId === item.assignment.id} onDragEnd={() => setDraggedScheduleItem(null)} className="admin-calendar-event" key={`${item.project?.id || "standalone"}-${item.assignment.id}`} onClick={() => setSelectedScheduleItem(item)} onDragStart={() => setDraggedScheduleItem(item)}><strong>{item.project?.name || "No project"}</strong><span>{item.assignment.name}</span><small>{new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(item.date)}</small></button>)}</div>
               })}</div>
             </div>
           </section>
           <section className="admin-kpis" aria-label="Operations summary"><button onClick={() => selectPage("Assignments")}><span>Active Assignments</span><strong>{activeAssignments.length}</strong><small>{inactiveAssignments} inactive</small></button><button onClick={() => selectPage("Users")}><span>Active Users</span><strong>{activeEmployees.length}</strong><small>{backendEmployees.length} total users</small></button><button className="admin-kpi-alert" onClick={() => selectPage("Projects")}><span>Projects</span><strong>{backendProjects.length}</strong><small>From SUPAVISOR</small></button><button onClick={() => selectPage("Qualifications")}><span>Qualifications</span><strong>{backendQualifications.length}</strong><small>Tenant scoped</small></button></section>
-          <section className="admin-overview-workspace"><div className="admin-overview-main"><div className="admin-section-heading"><h2>Projects</h2><button onClick={() => selectPage("Assignments")}>View assignments →</button></div>{backendProjects.length === 0 ? <div className="admin-schedule-placeholder"><Calendar size={24} /><h3>No projects returned</h3><p>Create projects in SUPAVISOR to show live operational work here.</p></div> : <div className="admin-assignment-list">{backendProjects.slice(0, 6).map((project) => <article className="admin-assignment-card" key={project.id}><strong>{project.name}</strong><small>{project.description || "No description"}</small><em className="is-staffed">{project.status || "DRAFT"}</em></article>)}</div>}</div><aside className="admin-screening"><div className="admin-screening-heading"><h2>Screening Details</h2><button onClick={() => setNotice("Use the tabs and team filters below to screen assignments.")} aria-label="Screening options"><SlidersHorizontal size={15} /></button></div><div className="admin-tabs">{["Today's", "Staff Duty"].map((tab) => <button key={tab} className={screeningTab === tab ? "is-active" : ""} onClick={() => chooseScreeningTab(tab)} aria-pressed={screeningTab === tab}>{tab}</button>)}</div><div className="admin-screening-summary"><strong>{screeningTab === "Staff Duty" ? "Staff duty" : "Assignments"}</strong><span>{screeningFilter} · Backend filter</span></div><div className="admin-filter-pills">{["All", "Kitchen", "Cleaning"].map((filter) => <button key={filter} className={screeningFilter === filter ? "is-active" : ""} onClick={() => chooseScreeningFilter(filter)} aria-pressed={screeningFilter === filter}>{filter}</button>)}</div><div className="admin-assignment-list">{filteredAssignments.length === 0 ? <div className="admin-assignment-empty" aria-live="polite">{screeningEmptyMessage}</div> : filteredAssignments.slice(0, 5).map((assignment) => <article className="admin-assignment-card" key={assignment.id}><strong>{assignment.name}</strong><small>{assignment.address || "No address"}</small><em className={assignment.assignedEmployeeId ? "is-staffed" : "is-needed"}>{assignment.assignedEmployeeId ? "Assigned" : "Open"}</em></article>)}</div></aside></section>
+          <section className="admin-overview-workspace"><div className="admin-overview-main"><div className="admin-section-heading"><h2>Projects</h2><button onClick={() => selectPage("Assignments")}>View assignments →</button></div>{backendProjects.length === 0 ? <div className="admin-schedule-placeholder"><Calendar size={24} /><h3>No projects returned</h3><p>Create projects in SUPAVISOR to show live operational work here.</p></div> : <div className="admin-assignment-list">{backendProjects.slice(0, 6).map((project) => <article className="admin-assignment-card" key={project.id}><strong>{project.name}</strong><small>{project.description || "No description"}</small><em className="is-staffed">{project.status || "DRAFT"}</em></article>)}</div>}</div><aside className="admin-screening"><div className="admin-screening-heading"><h2>Screening Details</h2><button onClick={() => setNotice("Use the tabs and team filters below to screen assignments.")} aria-label="Screening options"><SlidersHorizontal size={15} /></button></div><div className="admin-tabs">{["Today's", "Staff Duty"].map((tab) => <button key={tab} className={screeningTab === tab ? "is-active" : ""} onClick={() => chooseScreeningTab(tab)} aria-pressed={screeningTab === tab}>{tab}</button>)}</div><div className="admin-screening-summary"><strong>{screeningTab === "Staff Duty" ? "Staff duty" : "Assignments"}</strong><span>{screeningFilter} · Backend filter</span></div><div className="admin-filter-pills">{["All", "Kitchen", "Cleaning"].map((filter) => <button key={filter} className={screeningFilter === filter ? "is-active" : ""} onClick={() => chooseScreeningFilter(filter)} aria-pressed={screeningFilter === filter}>{filter}</button>)}</div><div className="admin-assignment-list">{filteredAssignments.length === 0 ? <div className="admin-assignment-empty" aria-live="polite">{screeningEmptyMessage}</div> : filteredAssignments.slice(0, 5).map((assignment) => <article className="admin-assignment-card" key={assignment.id}><strong>{assignment.name}</strong><small>{assignment.venueName || "No venue"}</small><small>Responsible qualifications: {qualificationNames(assignment.assignedEmployeeId, assignment.assignedEmployeeQualifications)}</small><small>{assignment.address || "No address"}</small><em className={assignment.assignedEmployeeId ? "is-staffed" : "is-needed"}>{assignment.assignedEmployeeId ? "Assigned" : "Open"}</em></article>)}</div></aside></section>
           {renderScheduleControls()}
         </> : renderEntityPage()}
       </div>
@@ -1236,6 +1261,7 @@ export default function AdminDashboard() {
       <form className="admin-employee-form admin-assignment-form" onSubmit={submitAssignmentForm}>
         <div className="admin-assignment-form-grid">
           <label><span>Name</span><input name="name" value={assignmentForm.name} onChange={updateAssignmentForm} placeholder="Kitchen prep" autoFocus required /></label>
+          <label><span>Venue</span><select aria-label="Venue" name="venueId" value={assignmentForm.venueId} onChange={updateAssignmentForm}><option value="">No venue</option>{(backendData.venues || []).filter(v => v.active || String(v.id) === String(assignmentForm.venueId)).map(v => <option key={v.id} value={v.id}>{v.name}{v.active ? "" : " (inactive)"}</option>)}</select></label>
           <label><span>Address</span><input name="address" value={assignmentForm.address} onChange={updateAssignmentForm} placeholder="Main Street 1" /></label>
           <label><span>Estimated minutes</span><input name="estimatedMinutes" type="number" min="1" value={assignmentForm.estimatedMinutes} onChange={updateAssignmentForm} placeholder="90" /></label>
           <label><span>Cost</span><input name="cost" type="number" min="0" step="0.01" value={assignmentForm.cost} onChange={updateAssignmentForm} placeholder="1200.00" /></label>
