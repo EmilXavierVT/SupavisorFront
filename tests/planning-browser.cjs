@@ -18,7 +18,12 @@ const assert = require('node:assert/strict')
    // Intercept all external requests, including existing dashboard integration reads.
    const p=url.pathname.slice(4),method=request.method(); let data=[]; let status=200
    if(method!=='GET') writes.push({p,method,body:request.postDataJSON()})
-   if(p==='/user/2') data=employee
+   if(p==='/address/search' && url.searchParams.get('q')==='Unavailable') {status=503;data={message:'The address registry is unavailable. Please try again.'}}
+   else if(p==='/address/search' && url.searchParams.get('q')==='No matches') data=[]
+   else if(p==='/address/search' && url.searchParams.get('q')==='Old search') {await new Promise(resolve=>setTimeout(resolve,700));data=[{id:'00000000-0000-0000-0000-000000000001',label:'Stale result',selectable:false}]}
+   else if(p==='/address/search') data=[{id:'197b47fd-050a-40cb-85a9-11418e009374',label:'Garden Road 2, 2100 Copenhagen',selectable:true}]
+   else if(p==='/address/197b47fd-050a-40cb-85a9-11418e009374') data={id:'197b47fd-050a-40cb-85a9-11418e009374',label:'Garden Road 2, 2100 Copenhagen'}
+   else if(p==='/user/2') data=employee
    else if(p==='/user/tenant/1') data=[employee,{id:1,name:'Admin',email:'admin@example.test',roles:['ADMIN'],isActive:true}]
    else if(p==='/assignment/all') data=[assignment]
    else if(p==='/assignment/1' && method==='GET') data=assignment
@@ -49,7 +54,27 @@ const assert = require('node:assert/strict')
    await page.getByRole('button',{name:'Venues',exact:true}).click()
    await page.getByRole('button',{name:'Create venue',exact:true}).click()
    await page.getByLabel('Name',{exact:true}).fill('Garden')
+   await page.getByLabel('Address',{exact:true}).fill('Unavailable')
+   await page.getByRole('button',{name:'Retry address search',exact:true}).waitFor()
+   assert.equal(await page.getByRole('button',{name:'Save venue',exact:true}).isEnabled(),false)
+   await page.getByLabel('Address',{exact:true}).fill('No matches')
+   await page.getByText('No addresses found. Include a house number and postcode.',{exact:true}).waitFor()
+   const oldSearch = page.waitForRequest(request => request.url().includes('q=Old%20search'))
+   await page.getByLabel('Address',{exact:true}).fill('Old search')
+   await oldSearch
+   await page.getByLabel('Address',{exact:true}).fill('New search')
+   await page.getByRole('button',{name:'Garden Road 2, 2100 Copenhagen',exact:true}).waitFor()
+   await page.waitForTimeout(800)
+   assert.equal(await page.getByText('Stale result',{exact:true}).count(),0)
    await page.getByLabel('Address',{exact:true}).fill('Garden Road 2')
+   assert.equal(await page.getByRole('button',{name:'Save venue',exact:true}).isEnabled(),false)
+   await page.getByRole('button',{name:'Garden Road 2, 2100 Copenhagen',exact:true}).click()
+   await page.getByText('Verified Danish address',{exact:true}).waitFor()
+   await page.getByLabel('Address',{exact:true}).fill('Invented address')
+   assert.equal(await page.getByRole('button',{name:'Save venue',exact:true}).isEnabled(),false)
+   await page.getByLabel('Address',{exact:true}).fill('Garden Road 2')
+   await page.getByRole('button',{name:'Garden Road 2, 2100 Copenhagen',exact:true}).click()
+   await page.getByText('Verified Danish address',{exact:true}).waitFor()
    await page.getByRole('button',{name:'Save venue',exact:true}).click()
    await page.getByText('Garden',{exact:true}).waitFor()
    await page.getByRole('button',{name:'Assignments',exact:true}).click()

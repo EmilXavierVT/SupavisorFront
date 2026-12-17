@@ -251,7 +251,10 @@ export function isTokenValid(token) {
 }
 
 export function getVenues(options = {}) { return fetchFromServer("/venue/all", options) }
-export function saveVenue(id, { name, address, notes, active }) { const body = { name, address, notes, active }; return fetchFromServer(id == null ? "/venue/" : `/venue/${id}`, { method: id == null ? "POST" : "PUT", body }) }
+export function saveVenue(id, { name, address, addressId, notes, active }) { const body = { name, address, addressId, notes, active }; return fetchFromServer(id == null ? "/venue/" : `/venue/${id}`, { method: id == null ? "POST" : "PUT", body }) }
 export function getStaffRequests(options = {}) { return fetchFromServer("/staff-request/", options) }
 export function createStaffRequest(body) { return fetchFromServer("/staff-request/", { method: "POST", body }) }
 export function reviewStaffRequest(id, status, version) { return fetchFromServer(`/staff-request/${id}`, { method: "PUT", body: { status, version } }) }
+
+export function searchAddresses(query, options = {}) { return fetchFromServer(`/address/search?q=${encodeURIComponent(query)}`, options) }
+export function verifyAddress(id, options = {}) { return fetchFromServer(`/address/${encodeURIComponent(id)}`, options) }

@@ -1,0 +1,10 @@
+.address-field { display:grid; gap:6px; min-width:0; }
+.address-field input { width:100%; box-sizing:border-box; }
+.address-status { font-size:12px; color:inherit; opacity:.8; }
+.address-status span { display:block; }
+.address-error { font-size:13px; color:#b42318; }
+.address-suggestions { list-style:none; padding:0; margin:0; border:1px solid #8886; border-radius:8px; max-height:240px; overflow:auto; }
+.address-suggestions li + li { border-top:1px solid #8884; }
+.address-suggestions button { display:flex; flex-direction:column; width:100%; text-align:left; gap:4px; background:transparent; color:inherit; border:0; padding:10px; cursor:pointer; font:inherit; }
+.address-suggestions button:hover, .address-suggestions button:focus-visible { background:#8882; }
+.address-suggestions small { opacity:.7; }

@@ -3,6 +3,7 @@ import { AlignLeft, Bell, Calendar, FileText, LogOut, MapPin, Moon, Package, Plu
 import { useNavigate } from "react-router"
 import { activateAssignment, clearAssignmentResponsible, createAssignment, createEconomicCustomer, createEconomicProduct, createProject, createQualification, createRole, createUser, deactivateAssignment, delegateAssignment, deleteAssignment, deleteProject, deleteQualification, deleteRole, getAssignmentDelegations, getAssignments, getEconomicCustomers, getEconomicProducts, getProjects, getQualifications, getRolesByTenant, getStoredUser, getUsersByTenant, logout, removeAssignmentDelegation, setAssignmentResponsible, toggleUserActivation, updateAssignment, updateProject, updateQualification, updateUser, updateUserCustomRoles, updateUserQualifications } from "../../services/apiReader.js"
 import Brand from "../../components/PageUI/Brand.jsx"
+import AddressField, { addressReady } from "../../components/AddressField.jsx"
 import Venues from "../../components/Venues.jsx"
 import StaffRequests from "../../components/StaffRequests.jsx"
 import { getVenues } from "../../services/apiReader.js"
@@ -35,7 +36,7 @@ const customColorFallbacks = {
 }
 
 const emptyEmployeeForm = { name: "", email: "", phone: "", roles: ["Kitchen"], accessLevel: "Employee" }
-const emptyAssignmentForm = { venueId: "", version: null, name: "", address: "", estimatedMinutes: "", cost: "", assignedEmployeeId: "", startTime: "", isActive: true, productIds: [] }
+const emptyAssignmentForm = { venueId: "", version: null, name: "", address: "", addressId: null, estimatedMinutes: "", cost: "", assignedEmployeeId: "", startTime: "", isActive: true, productIds: [] }
 const emptyUserForm = { name: "", email: "", phoneNumber: "", role: "USER", customRoleIds: [], qualificationIds: [] }
 const emptyProjectForm = { name: "", description: "", status: "DRAFT", assignmentIds: [], customerId: "" }
 const emptyCustomerForm = { name: "", email: "", address: "", postalCode: "", city: "", country: "Denmark", currency: "DKK", customerGroupNumber: "1", paymentTermsNumber: "1", vatZoneNumber: "1" }
@@ -605,7 +606,10 @@ export default function AdminDashboard() {
 
   function updateAssignmentForm(event) {
     const { name, value, type, checked } = event.target
-    setAssignmentForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }))
+    setAssignmentForm((current) => {
+      const venue = name === "venueId" ? backendData.venues?.find(v => String(v.id) === value) : null
+      return { ...current, [name]: type === "checkbox" ? checked : value, ...(venue ? { address: venue.address, addressId: venue.addressId || null } : {}) }
+    })
   }
 
   function submitAssignmentForm(event) {
@@ -617,6 +621,7 @@ export default function AdminDashboard() {
       venueId: assignmentForm.venueId ? Number(assignmentForm.venueId) : null,
       name: assignmentForm.name.trim(),
       address: assignmentForm.address.trim() || null,
+      addressId: assignmentForm.addressId,
       estimatedMinutes: assignmentForm.estimatedMinutes ? Number(assignmentForm.estimatedMinutes) : null,
       cost: assignmentForm.cost ? Number(assignmentForm.cost) : null,
       assignedEmployeeId: assignmentForm.assignedEmployeeId ? Number(assignmentForm.assignedEmployeeId) : null,
@@ -640,6 +645,10 @@ export default function AdminDashboard() {
       setAssignmentFormError("Cost cannot be negative.")
       return
     }
+    if (!assignmentForm.venueId && !addressReady(assignmentForm.address, assignmentForm.addressId, backendAssignments.find(a => a.id === editingAssignmentId)?.address)) {
+      setAssignmentFormError("Select a verified address from the suggestions.")
+      return
+    }
     const successMessage = assignmentModalMode === "create" ? "Assignment created." : "Assignment updated."
     runAction(successMessage, async () => {
       try {
@@ -658,7 +667,7 @@ export default function AdminDashboard() {
   function updateAssignmentAction(assignment) {
     setAssignmentModalMode("edit")
     setEditingAssignmentId(assignment.id)
-    setAssignmentForm({ venueId: assignment.venueId ?? "", version: assignment.version, name: assignment.name || "", address: assignment.address || "", estimatedMinutes: assignment.estimatedMinutes ?? "", cost: assignment.cost ?? "", assignedEmployeeId: assignment.assignedEmployeeId ?? "", startTime: (assignment.startTime || assignment.date) ? (assignment.startTime || assignment.date).slice(0, 16) : "", isActive: assignment.isActive !== false, productIds: assignment.productIds || assignment.products?.map((product) => product.id).filter(Boolean) || [] })
+    setAssignmentForm({ venueId: assignment.venueId ?? "", version: assignment.version, name: assignment.name || "", address: assignment.address || "", addressId: assignment.addressId || null, estimatedMinutes: assignment.estimatedMinutes ?? "", cost: assignment.cost ?? "", assignedEmployeeId: assignment.assignedEmployeeId ?? "", startTime: (assignment.startTime || assignment.date) ? (assignment.startTime || assignment.date).slice(0, 16) : "", isActive: assignment.isActive !== false, productIds: assignment.productIds || assignment.products?.map((product) => product.id).filter(Boolean) || [] })
     setAssignmentFormError("")
     setShowAssignmentModal(true)
   }
@@ -1266,7 +1275,7 @@ export default function AdminDashboard() {
         <div className="admin-assignment-form-grid">
           <label><span>Name</span><input name="name" value={assignmentForm.name} onChange={updateAssignmentForm} placeholder="Kitchen prep" autoFocus required /></label>
           <label><span>Venue</span><select aria-label="Venue" name="venueId" value={assignmentForm.venueId} onChange={updateAssignmentForm}><option value="">No venue</option>{(backendData.venues || []).filter(v => v.active || String(v.id) === String(assignmentForm.venueId)).map(v => <option key={v.id} value={v.id}>{v.name}{v.active ? "" : " (inactive)"}</option>)}</select></label>
-          <label><span>Address</span><input name="address" value={assignmentForm.address} onChange={updateAssignmentForm} placeholder="Main Street 1" /></label>
+          {assignmentForm.venueId ? <label><span>Address</span><input name="address" value={assignmentForm.address} readOnly /><small>Uses the selected venue’s address.</small></label> : <AddressField value={assignmentForm.address} addressId={assignmentForm.addressId} original={backendAssignments.find(a => a.id === editingAssignmentId)?.address || ""} onChange={address => setAssignmentForm(current => ({ ...current, ...address }))} />}
           <label><span>Estimated minutes</span><input name="estimatedMinutes" type="number" min="1" value={assignmentForm.estimatedMinutes} onChange={updateAssignmentForm} placeholder="90" /></label>
           <label><span>Cost</span><input name="cost" type="number" min="0" step="0.01" value={assignmentForm.cost} onChange={updateAssignmentForm} placeholder="1200.00" /></label>
           <label><span>Responsible person</span><select name="assignedEmployeeId" value={assignmentForm.assignedEmployeeId} onChange={updateAssignmentForm}><option value="">No responsible person</option>{editingResponsible && !editingResponsible.selectable && <option value={editingResponsible.id}>{responsibleLabel(editingResponsible)}</option>}{activeEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name || employee.email}</option>)}</select>{editingResponsible?.deactivated && <small>{editingResponsible.name} is deactivated. Replacing them is one-way: they cannot be selected again.</small>}</label>
