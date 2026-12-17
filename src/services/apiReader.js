@@ -1,3 +1,4 @@
+import { disableBrowserPush } from "./browserPush.js"
 const BACKEND_URL = (import.meta.env?.VITE_API_URL || import.meta.env?.VITE_LOCAL_API_URL || "https://supaapi.project-ice.dk/api").replace(/\/$/, "")
 
 export async function fetchFromServer(url, options = {}) {
@@ -62,7 +63,8 @@ export async function login(email, password) {
   return data
 }
 
-export function logout() {
+export async function logout() {
+  try { await disableBrowserPush() } catch { /* Clear the authenticated session even if browser APIs fail. */ }
   localStorage.removeItem("jwtToken")
   localStorage.removeItem("user")
 }

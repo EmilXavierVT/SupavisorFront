@@ -64,11 +64,11 @@ test("getAssignment reads an assignment by encoded id", async () => {
   assert.deepEqual(assignment, { id: "a/b", name: "Kitchen prep" })
 })
 
-test("logout clears only the session keys", () => {
+test("logout clears only the session keys", async () => {
   values.set("jwtToken", "jwt")
   values.set("user", JSON.stringify({ id: 7 }))
   values.set("unrelated", "keep")
-  logout()
+  await logout()
   assert.equal(values.get("jwtToken"), undefined)
   assert.equal(values.get("user"), undefined)
   assert.equal(values.get("unrelated"), "keep")

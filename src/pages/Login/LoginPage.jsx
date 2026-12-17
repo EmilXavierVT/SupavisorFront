@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useNavigate } from "react-router"
+import { useNavigate, useLocation } from "react-router"
 import { ChevronLeft } from "lucide-react"
 import Brand from "../../components/PageUI/Brand.jsx"
 import { login } from "../../services/apiReader.js"
@@ -7,6 +7,7 @@ import styles from "./LoginPage.module.css"
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [loginRole, setLoginRole] = useState(null)
   const [credentials, setCredentials] = useState({ email: "", password: "" })
   const [error, setError] = useState("")
@@ -31,7 +32,7 @@ export default function LoginPage() {
     setIsSubmitting(true)
     try {
       await login(credentials.email.trim(), credentials.password)
-      navigate("/", { replace: true })
+      navigate(/^\/employee(?:\?|$)/.test(location.state?.returnTo || "") ? location.state.returnTo : "/", { replace: true })
     } catch (requestError) {
       setError(requestError.status === 401 ? "The email or password is incorrect. Please try again." : "Unable to sign in. Please try again in a moment.")
     } finally {

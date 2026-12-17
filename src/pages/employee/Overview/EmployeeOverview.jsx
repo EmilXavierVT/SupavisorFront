@@ -1,3 +1,4 @@
+import useBrowserPush from "../../../hooks/useBrowserPush.js"
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
 import Brand from "../../../components/PageUI/Brand.jsx"
@@ -151,6 +152,7 @@ export default function EmployeeOverview() {
     try { return JSON.parse(localStorage.getItem("employeeCustomColors")) || {} } catch { return {} }
   })
   const { user, loading, error, retry } = useEmployeeProfile()
+  const push = useBrowserPush(user?.id)
   const notifications = useNotifications(user?.id, () => setAssignmentLoadAttempt(value => value + 1))
   const identity = contactInfo.email || user?.email || "Your account"
   const headerName = identity.slice(0, 5)
@@ -191,7 +193,7 @@ export default function EmployeeOverview() {
     return () => { active = false; controller.abort() }
   }, [user?.id, assignmentLoadAttempt])
 
-  function signOut() { logout(); navigate("/auth/login", { replace: true }) }
+  async function signOut() { await logout(); navigate("/auth/login", { replace: true }) }
   function changeView(view) { setNotice(""); setActiveView(view) }
   function chooseTheme(nextTheme) { setTheme(nextTheme); localStorage.setItem("employeeTheme", nextTheme) }
   function chooseCustomColor(name, value) {
@@ -239,6 +241,14 @@ export default function EmployeeOverview() {
       })
     }
   }
+  useEffect(() => {
+    if (!user?.id) return
+    const id = new URLSearchParams(window.location.search).get("assignment")
+    if (id && /^\d+$/.test(id)) {
+      openAssignmentDetails({ id: Number(id), name: "Assignment" })
+      window.history.replaceState(window.history.state, "", "/employee")
+    }
+  }, [user?.id])
   function closeAssignmentDetails() {
     setSelectedAssignment(null)
     setAssignmentDetailsState({ loading: false, error: "" })
@@ -354,7 +364,7 @@ export default function EmployeeOverview() {
         <div className="employee-body"><div className="employee-overview"><div className="employee-overview-inner">{notice && <div className="employee-notice" role="status">{notice}</div>}{(activeView === "overview" || requestType) && <StaffRequests requestType={requestType} onClose={() => setRequestType(null)} assignments={assignmentsState.items.filter(item => item.assignedToCurrentUser === true || String(item.assignedEmployeeId) === String(user?.id))} />}{activeView === "overview" ? renderOverview() : activeView === "schedule" ? renderSchedule() : renderSettings()}</div></div>{activeView === "overview" && <aside className="employee-actions" aria-label="Employee actions"><div className="employee-actions-intro"><h2>Employee Actions</h2><p>Manage your schedule and requests</p></div><section className="employee-action-section"><h3>Quick Actions</h3><div className="employee-quick-actions"><button onClick={() => setRequestType("SHIFT_CHANGE")}><Icon name="clock" size={16} /> Request shift change</button><button className="employee-sick-button" onClick={() => setRequestType("SICK")}><Icon name="triangle-alert" size={16} /> Report sick</button><button onClick={() => setRequestType("TIME_OFF")}><Icon name="calendar" size={16} /> Request time off</button></div><p className="employee-unavailable-note">Submit requests to your administrator and track their status below.</p></section><section className="employee-action-section"><h3>Messages &amp; Updates</h3><button className="employee-update-card" onClick={openNotifications}><span><Icon name="bell" size={14} /></span><span><strong>{notifications.error ? "Updates unavailable" : notifications.unreadCount ? `${notifications.unreadCount} unread update${notifications.unreadCount === 1 ? "" : "s"}` : "Shift updates"}</strong><small>{notifications.error ? "Open notifications to retry." : notifications.items[0]?.message || "Changes to your shifts will appear here."}</small></span></button></section><section className="employee-action-section employee-account"><h3>Your Account</h3><dl><div><dt>Email</dt><dd>{identity}</dd></div><div><dt>Phone</dt><dd>{loading ? "Loading…" : error && phoneNumber === "Not provided" ? "Unavailable" : phoneNumber}</dd></div></dl></section></aside>}</div>
       </main>
       {renderAssignmentDetails()}
-      {showNotifications && <NotificationInbox inbox={notifications} onClose={() => setShowNotifications(false)} onOpenShift={openNotificationShift} />}
+      {showNotifications && <NotificationInbox inbox={notifications} push={push} onClose={() => setShowNotifications(false)} onOpenShift={openNotificationShift} />}
       <nav className="employee-mobile-nav" aria-label="Employee mobile navigation"><button onClick={() => changeView("overview")} aria-current={activeView === "overview" ? "page" : undefined}><Icon name="align-left" size={22} /><span>Overview</span></button><button onClick={() => changeView("schedule")} aria-current={activeView === "schedule" ? "page" : undefined}><Icon name="calendar" size={22} /><span>Schedule</span></button><button onClick={() => changeView("settings")} aria-current={activeView === "settings" ? "page" : undefined}><Icon name="settings" size={22} /><span>Settings</span></button><button onClick={signOut}><Icon name="log-out" size={22} /><span>Log out</span></button></nav>
     </div>
   )

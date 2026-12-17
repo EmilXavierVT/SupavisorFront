@@ -310,7 +310,7 @@ export default function AdminDashboard() {
     setNotice("All notifications are marked as read.")
   }
 
-  function signOut() { logout(); navigate("/auth/login", { replace: true }) }
+  async function signOut() { await logout(); navigate("/auth/login", { replace: true }) }
   function chooseTheme(nextTheme) { setTheme(nextTheme); localStorage.setItem("adminTheme", nextTheme) }
   function chooseDisplayMode(nextMode) { setDisplayMode(nextMode); localStorage.setItem("adminDisplayMode", nextMode) }
   function customColorKey(name) { return `${displayMode}${name[0].toUpperCase()}${name.slice(1)}` }
